@@ -124,4 +124,7 @@ npx --no-install supabase db reset      # migrations + seed.sql
 npx --no-install supabase test db       # pgTAP (124 assertions)
 npm run db:test:concurrency             # two+ real connections (local URLs only)
 npm run check                           # lint, typecheck, vitest, build
+npm run verify:signup                   # signup + anonymous probe; reads .env.local ONLY (local stack)
 ```
+
+`.env.local` (gitignored) holds the local `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and overrides `.env` in Vite dev. `verify:signup` POSTs a real signup request: run it only against a project you intend to probe. If it ever reports signup open, it may have created a user; delete that user in the Dashboard.

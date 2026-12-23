@@ -163,3 +163,13 @@ State changes 100ms ease-out. Surfaces enter in 220ms `cubic-bezier(0.2, 0, 0, 1
 ## Components
 
 Badge (`badge-numeric`, `badge-dot`), Button (`button-primary`, `button-icon`, `button-with-icon`), Card (`card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`), Input field (`input-field-text`, `input-field-icon`), Modal (`modal-standard`, `modal-alert`, `modal-drawer`). A combined sticker sheet is in `docs/components/sticker-sheet.html` (covers colors, type, buttons, badges, inputs, cards, modal; the drawer and alert modal variants are not shown there).
+
+### Badge rules (from the latest sticker sheet)
+
+- In stock: `success-container` bg, `success-container-foreground` text. Low: `warning-container` / `warning-container-foreground`.
+- **Out of stock / Sold Out: solid `destructive` (error) bg with `destructive-foreground` text**, not a container tint. Implemented in `src/shared/ui/StockBadge.tsx` (thresholds in `src/shared/lib/stock.ts`: <=0 out, <=3 low).
+- Tokens added for M2 in `src/index.css`: `primary-container`, `surface-low`, `destructive-container` (+ foregrounds), `success/warning-container-foreground`.
+
+### Sign-in screen: reference vs. product
+
+The Stitch "seller selection" screen is a visual reference only. Kept: glass header, pill buttons, card on gradient, 44-48px targets. Changed: the seller list became an email/password form (selecting a name is never authentication). Removed: fake "Synced (3)" and hardcoded booth label (replaced by a real Online/Offline badge); "Booth Lead / Co-Seller" titles (roles are only owner/seller).
