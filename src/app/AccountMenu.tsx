@@ -2,6 +2,7 @@ import { LogOut } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Profile } from "@/features/auth/api/useProfile";
 import { useSignOut } from "@/features/auth/api/useSignOut";
+import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 import { menuItem, menuPanel } from "@/shared/ui/menuStyles";
 
@@ -12,6 +13,8 @@ export function AccountMenu({ profile }: { profile: Profile }) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  useEnter(panel, open, { y: 6, scale: 0.98 });
   const initial = profile.display_name.slice(0, 1).toUpperCase();
 
   useEffect(() => {
@@ -45,7 +48,7 @@ export function AccountMenu({ profile }: { profile: Profile }) {
         aria-label={`Account: ${profile.display_name}`}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "flex min-h-[52px] w-full flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium hover:bg-accent md:min-h-0 md:hover:bg-transparent",
+          "flex min-h-13 w-full flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium hover:bg-accent md:min-h-0 md:hover:bg-transparent",
           open ? "bg-accent" : "text-muted-foreground",
         )}
       >
@@ -62,6 +65,7 @@ export function AccountMenu({ profile }: { profile: Profile }) {
       </button>
       {open && (
         <div
+          ref={panel}
           id={menuId}
           role="menu"
           aria-label="Account"
