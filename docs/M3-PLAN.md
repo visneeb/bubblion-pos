@@ -141,7 +141,19 @@ Browser checks covered: list totals and badges, THB display, category create / d
 - No DOM component tests (Vitest is node-only); components are covered by the browser run, not by unit tests. The browser script is not committed.
 - Partial-failure saving is proven in the browser against the real database, not in Vitest.
 - Not run: light-mode visual review of the new screens (screenshots were dark), screen-reader and keyboard-only passes, a two-device realtime check (M7), real phones, anything on Cloud/Staging.
-- `npm run check` once reported "no tests / reading config" for every test file on the first run after a batch of edits (4 times in this milestone, also once in M2). Every immediate re-run passed. Cause not found; it coincided with the foreign Vite dev server on port 5173 re-optimising dependencies. Treat a first-run failure as "re-run and look", and a failure that repeats as real.
+- **Intermittent "no tests / reading 'config'" from Vitest: cause found.** It happens only when the shell's working directory has a lower-case drive letter (`d:\\...`, as VS Code terminals and this tool harness often start). Vitest then sees the root as `d:/...` and loads itself twice. Any explicit `cd` to the project (even typing `d:/...`) normalises it and the suite passes; it is an environment quirk, not a code or test defect. An attempt to pin `root` in `vite.config.ts` did not fix it and was reverted. See OPERATIONS.md, Troubleshooting.
 - History is capped at 50 rows, no pagination. Edits are last-write-wins.
 
 **Before M7:** change `dashboard_summary` low-stock threshold from 5 to 3.
+
+## 13. Select and Dropdown restyle (after the Stitch select reference)
+
+Supersedes decision 3 for `<select>`: the native popup is replaced by a custom listbox `Select` (`src/shared/ui/Select.tsx`, API `value`, `onChange(value)`, `options[{value,label,tag?,disabled?}]`, `variant` `pill` for filters or `field` for forms, `placeholder`). `Dropdown` (action menu) shares the same frosted panel and item styles (`menuStyles.ts`). The three former native selects (stock category filter, product category, adjust reason) use it. Native `<dialog>` is unchanged.
+
+Behaviour: keyboard (Arrow keys, Enter/Space, Escape), selected option `aria-selected` with a check mark, disabled options and an "Inactive" tag are supported, outside click closes, Escape inside a dialog closes only the menu, and the menu opens upward when there is no room below. Verified in headless Chrome (14/14 for Select, 9/9 earlier for Dropdown) and in light and dark schemes. The Dropdown menu was not re-run in the browser after it adopted the shared styles.
+
+## 14. Mobile layout pass and Account menu
+
+After review feedback ("mobile responsive is not good layout"): product cards, variant rows, edit and create forms, categories header, filter chips and the bottom nav were reworked for phones (details in `DESIGN.md`). The seller card and Switch seller moved from Home into an Account menu in the nav (`src/app/AccountMenu.tsx`); Home is now a short greeting placeholder until M4.
+
+Verified (local, headless Chrome): no horizontal overflow at 360, 390 and 820px; stock list, edit page and Account menu screenshots reviewed at 390 and 820px; menu opens inside the viewport, Escape closes it, Switch seller signs out; `npm run check` green before the menu was added and the build green after. Not verified: categories, new-product and adjust screens at phone widths (screenshots not viewed), light mode, real devices, screen readers, the Dropdown after its restyle. The scratch script `m3e2e.mjs` is stale (old selectors) and was not re-run.

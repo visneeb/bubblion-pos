@@ -177,3 +177,13 @@ The Stitch "seller selection" screen is a visual reference only. Kept: glass hea
 ## Product and inventory screens (M3, from the Stitch tablet references)
 
 Kept: rail and card layout, pill chips, cards with variant rows, StockBadge colours. Changed for product rules: the inline `-` / `+` steppers became **Adjust** (a reason is mandatory and every change is audited); photo upload and Delete Product were dropped (no storage, no delete grant; deactivation replaces delete); stock is editable only at creation; `฿` is shown as `THB`; filters are All / Low stock / Out of stock / Inactive plus category and search; Home and Stock are the only rail items until other screens exist.
+
+## Select and dropdown (M3, from the Stitch select reference)
+
+Custom listbox instead of the native OS popup. Pill trigger (`rounded-full`) for filter bars, rounded field trigger for forms. Open state: 2px primary border and soft ring, chevron flips. Menu is a frosted glass panel (`popover/95` + blur), 44px items, selected item `primary-container/70` with a check, disabled items muted with an "Inactive" pill. The action `Dropdown` uses the same panel.
+
+## Mobile layout and account menu (M3)
+
+Breakpoints: phones below `sm` (640px), bottom tabs below `md` (768px), side rail from `md`. Rules used on phones: 48px nav items with safe-area bottom padding; primary actions full width (Add category, Save product); product and variant rows put name/SKU and badge on one line, then Adjust and History as two equal columns, and Edit becomes icon-only; form fields use a two-column grid with name and SKU spanning both; filter chips scroll horizontally instead of wrapping; no horizontal page overflow at 360, 390 and 820px.
+
+Account menu: the signed-in seller card moved out of Home into an **Account** item (avatar initial) at the end of the nav. It shows name, Owner/Seller badge and **Switch seller**, opens upward on phones and to the right on the rail, and closes on Escape or outside click. It reuses the shared menu panel styles.

@@ -129,7 +129,9 @@ npm run verify:signup                   # signup + anonymous probe; reads .env.l
 
 `.env.local` (gitignored) holds the local `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` and overrides `.env` in Vite dev. `verify:signup` POSTs a real signup request: run it only against a project you intend to probe. If it ever reports signup open, it may have created a user; delete that user in the Dashboard.
 
-**Build guard.** `npm run build` (and Vercel) abort with `Build aborted: missing or invalid env var(s): <NAMES>` when `VITE_SUPABASE_URL` or `VITE_SUPABASE_PUBLISHABLE_KEY` is absent or invalid. Messages list variable names only. `.env.local` overrides `.env`, so a local build embeds the local stack; never deploy a locally built `dist/`.
+**Troubleshooting: Vitest says "no tests" / `Cannot read properties of undefined (reading 'config')` for every file.** Your shell's cwd has a lower-case drive letter (`d:\\...`). Run `cd D:/path/to/POS` (any explicit cd) and re-run. Seen in VS Code terminals and the Claude Code shell.
+
+**Build guard. `npm run build` (and Vercel) abort with `Build aborted: missing or invalid env var(s): <NAMES>` when `VITE_SUPABASE_URL` or `VITE_SUPABASE_PUBLISHABLE_KEY` is absent or invalid. Messages list variable names only. `.env.local` overrides `.env`, so a local build embeds the local stack; never deploy a locally built `dist/`.
 
 **Local Owner for UI testing.** Create the user with the local admin API (local service key from `supabase status`, shell only), then promote with `docker exec supabase_db_POS psql -U postgres -c "update public.profiles set role='owner' where id=(select id from auth.users where email='<email>')"` (same as §1 step 3). Local test accounts: `m2-owner@`, `m2-seller@`, `m2-inactive@example.com`; M3 browser tests used `m3-owner@`, `m3-seller@`, `m3-seller2@`, `m3-inactive@example.com` (password `Passw0rd!test`, local only, recreated after every `db reset`).
 
