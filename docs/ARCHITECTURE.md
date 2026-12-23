@@ -209,6 +209,8 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 
 ## 12. Automated tests
 
+Related: `docs/SECURITY-REVIEW.md` (locking strategy, findings, unresolved risks) and `docs/OPERATIONS.md` (owner bootstrap, Cloud checklist).
+
 Run order: `npm run db:reset`, `npm run db:test`, `npm run db:test:concurrency` (local stack only; the concurrency script refuses non-local URLs).
 
 - **pgTAP, `supabase/tests/database/`** (124 assertions): `01_pos.test.sql` covers the core flows. `02_rpcs_security.test.sql` covers the structural security checks (function EXECUTE matrix, `search_path` on every SECURITY DEFINER function, RLS on every table, no anon/delete/stock/role grants, realtime publication, private bucket), `adjust_stock` add/set/remove and guards, `create_product` (multi-variant, atomicity, `DUPLICATE_SKU`, `VALIDATION`), the QR checkout flow (no order before confirmation, atomic success, no partial records on failure, replay), `dashboard_summary` around Bangkok midnight under different session time zones, owner-only QR settings and storage, and every RPC against an inactive seller and an inactive owner.

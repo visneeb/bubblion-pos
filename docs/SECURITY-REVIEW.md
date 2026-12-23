@@ -1,0 +1,57 @@
+# Database and security review (pre-Cloud)
+
+Scope: the two migrations, `seed.sql`, storage and realtime config. Everything below marked **verified** was executed against the local stack (Supabase CLI, Postgres, server TZ = UTC). Nothing was run against Cloud.
+
+## 1. What was executed
+
+| Check | Command | Result |
+|---|---|---|
+| pgTAP `01_pos` + `02_rpcs_security` | `npx supabase test db` | 124 assertions, PASS (re-run after a stack restart) |
+| Concurrency, real separate connections | `npm run db:test:concurrency` | 6/6 pass (also after restart) |
+| Negative control: `checkout` without `FOR UPDATE` | temporary function swap, then `db reset` | 3/6 failed as expected, so the tests detect a missing lock |
+| Local sign-up probe | `POST /auth/v1/signup` with anon key | before restart **200 (user created)**; after restart **422 `signup_disabled`** |
+| App checks | `npm run check` | lint, typecheck, vitest (5), build pass |
+
+## 2. Locking strategy (`checkout`)
+
+1. Cart lines are deduplicated; `SELECT … FROM product_variants WHERE id IN (…) ORDER BY id FOR UPDATE` locks every involved variant **in sorted id order**. Same order for every transaction means no deadlock cycles (tested: opposite line order, 20 rounds).
+2. The second buyer blocks on that lock. When the first commits (READ COMMITTED), the waiter re-reads the committed row, `price_cart` is evaluated after the lock, sees stock 0 and raises `OUT_OF_STOCK`. The whole transaction rolls back: no order, items or movements.
+3. Idempotency: unique `orders.client_request_id`, **re-checked after the locks**, so two simultaneous identical requests give one order and one `replayed = true`.
+4. Backstop: `CHECK (stock >= 0)`. Without the lock the loser fails with `product_variants_stock_check` instead of `OUT_OF_STOCK`: data stays intact but the error contract breaks (this is the negative control).
+5. `cancel_order` locks the order row first, then variants, and a partial unique index `stock_movements_restore_once` makes stock restoration happen once even if the code path were wrong.
+
+Proven by the concurrency suite: stock 1 / two sellers → exactly one success, one `OUT_OF_STOCK`, one order, stock 0, no duplicate movements (50 rounds); a lock-wait is observed in `pg_stat_activity` (`wait_event_type = 'Lock'`) rather than assumed; 10 sellers / stock 3 → exactly 3 succeed; final invariants (no orders without items, no items without sale movements, no idle-in-transaction sessions, no negative stock).
+
+## 3. Review findings
+
+| Area | Result | Evidence |
+|---|---|---|
+| RLS | Enabled on every public table. Policies check `is_active_seller()` / `is_owner()` live. | pgTAP |
+| Column grants | `authenticated` cannot write `stock`, `role`, `is_active`; no INSERT on `profiles`; no DELETE anywhere; no direct writes to orders, items, movements. `anon` has no table privileges. | pgTAP |
+| Function EXECUTE | Only 8 intended functions are executable by `authenticated`; none by `anon`/`public`. | pgTAP + live catalog |
+| SECURITY DEFINER | Every one has `search_path = ''` and schema-qualified references. | pgTAP |
+| **Fixed in review** | `handle_new_user`, `set_audit`, `touch_settings` were executable by `authenticated`; EXECUTE revoked (they are trigger functions, never client-callable). | migration `…0100_rpcs.sql` |
+| **Fixed in review** | Duplicate SKU surfaced as a raw unique-violation; `create_product` now raises `DUPLICATE_SKU` (and `VALIDATION` for bad input). | pgTAP |
+| **Fixed in review** | Storage bucket had no limits; now private, 2 MiB, png/jpeg/webp. | pgTAP |
+| Audit spoofing | `created_by` / `updated_by` / `performed_by` / `seller_id` come from `auth.uid()` via triggers or RPCs; client-sent values are overwritten or rejected. | pgTAP |
+| Stock constraints | `CHECK (stock >= 0)`; adjustments require a reason; every change writes a movement with before/after. | pgTAP + concurrency |
+| Transaction boundaries | Each RPC is one transaction; failure paths leave no partial rows (counted before/after). | pgTAP |
+| QR checkout | Preview writes nothing; confirm creates order + items + payment fields + movements atomically; replay is a no-op. | pgTAP |
+| Timezone | `dashboard_summary` converts bounds with `at time zone 'Asia/Bangkok'`; tested at 23:59/00:00 Bangkok under session TZ Pacific/Auckland and America/Los_Angeles. | pgTAP |
+| Inactive seller | Every RPC `FORBIDDEN`; reads return nothing; cannot reactivate self. | pgTAP |
+| Owner-only settings | Seller INSERT/UPDATE/DELETE on settings blocked; seller cannot upload to the bucket; owner can. | pgTAP |
+| Realtime | Publication contains only `categories`, `products`, `product_variants`. Orders and stock movements are not broadcast. | live query + pgTAP |
+
+## 4. Unresolved risks (honest list)
+
+- **R1 Cloud sign-up gate is unverified.** Local sign-up was actually **open** until the stack was restarted after editing `config.jsonc`. On Cloud the config file is not applied by `db push`; the toggles must be set in the Dashboard and probed (OPERATIONS §2C–D) before creating any user.
+- **R2 Concurrency/security tests ran only locally.** Cloud (pooler, different Postgres minor, Auth settings) is untested until the post-deploy smoke tests are run.
+- **R3 SKU uniqueness is case-sensitive.** `ABC-1` and `abc-1` can coexist. Not changed (no business rule given).
+- **R4 Bucket limits (size, MIME) are enforced by the Storage API**, not by the database; SQL-level inserts into `storage.objects` by the owner are not size-checked.
+- **R5 Orders/movements are not realtime.** Sellers see other sellers' sales on next fetch, not live. Decision for M7.
+- **R6 Payment is columns on `orders`, not a separate table.** Intentional (YAGNI, constrained per method); revisit if multiple payments per order or refunds-to-method arrive.
+- **R7 Deactivation is SQL-only**; no UI. The owner can deactivate themselves by SQL and lock out the project; keep the Dashboard access.
+- **R8 Production smoke tests create real orders.** There is no DELETE; test orders can only be cancelled (stock restores, rows remain and show in history). A throwaway staging project avoids this.
+- **R9 Deactivated users' JWTs stay valid until expiry.** No data access results because every policy and RPC checks `is_active` live, but the session itself is not revoked.
+- **R10 Documentation drift:** `docs/components/sticker-sheet.html` still shows the old mono font and the ฿ symbol (design reference only, not code).
+- **R11 `supabase/seed.sql` is dev-only.** It must never be run on Cloud; nothing in the pipeline prevents that except discipline.

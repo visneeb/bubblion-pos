@@ -1,0 +1,127 @@
+# Operations: owner bootstrap and Cloud deployment checklist
+
+Status: **prepared, not executed.** Nothing has been pushed to Supabase Cloud.
+
+Two environments, never mixed:
+
+| | Local (dev/test only) | Cloud (production) |
+|---|---|---|
+| DB / Auth / Realtime | Supabase CLI stack (Docker) | Supabase Cloud project |
+| Data | `supabase/seed.sql`, test users | Real data only |
+| Config source | `supabase/config.jsonc` | Cloud Dashboard (config is **not** applied by `db push`) |
+
+---
+
+## 1. Owner bootstrap
+
+Why it works this way: `authenticated` has no INSERT on `public.profiles` and no UPDATE on `role` / `is_active`. `profiles` RLS lets a seller edit only their own `display_name`. So no client call can create or promote anyone. Only the `postgres` role (Dashboard SQL Editor) can promote. This is verified by `supabase/tests/database/02_rpcs_security.test.sql`.
+
+Steps (Cloud, after migrations are applied and sign-up is verified disabled, see §2):
+
+1. Dashboard → Authentication → Users → **Add user** → *Create new user*. Enter the owner email and a strong password, tick **Auto Confirm User**. Optional user metadata: `{"display_name": "Owner"}`.
+2. The `on_auth_user_created` trigger (`handle_new_user`) creates an active **seller** profile automatically.
+3. Dashboard → SQL Editor, run (replace the email):
+
+   ```sql
+   update public.profiles
+      set role = 'owner'
+    where id = (select id from auth.users where email = 'owner@example.com');
+   ```
+
+   Expect `UPDATE 1`. If it says `UPDATE 0`, the email is wrong: do not retry blindly.
+4. Verify:
+
+   ```sql
+   select p.id, u.email, p.role, p.is_active
+     from public.profiles p join auth.users u on u.id = p.id
+    order by p.created_at;
+   ```
+
+   Exactly one `owner`, `is_active = true`.
+5. Create each seller the same way (steps 1–2). No promotion needed; they stay `seller`.
+
+Deactivate a seller (or owner): `update public.profiles set is_active = false where id = '<uuid>';`. Every policy and RPC checks `is_active` live, so access stops immediately even though the JWT stays valid until it expires. Reactivation is the same statement with `true`. There is no UI for this yet.
+
+Local dev equivalent: `supabase db reset` applies migrations + `seed.sql`. Never run `seed.sql` against Cloud.
+
+---
+
+## 2. Cloud deployment checklist (DO NOT RUN until approved)
+
+Work top to bottom; tick as you go.
+
+### A. Project
+- [ ] Create the Cloud project (choose the region closest to the booth; Singapore for Thailand). Save the DB password in a password manager, not in the repo.
+- [ ] Note the project ref, API URL and **anon** key (Settings → API). The `service_role` key is never copied into the app, `.env` files, or Vercel.
+
+### B. Link the CLI
+- [ ] `npx supabase login`
+- [ ] `npx supabase link --project-ref <ref>`
+
+### C. Lock down Auth **before** any user exists
+`db push` does not apply `config.jsonc` to Cloud. Set these in the Dashboard (Authentication → Sign In / Providers):
+- [ ] **Allow new users to sign up: OFF**
+- [ ] **Allow anonymous sign-ins: OFF**
+- [ ] Email provider on; confirm-email setting decided (invited users are created with Auto Confirm).
+- [ ] Other providers (phone, OAuth) off.
+- [ ] Site URL = production URL; redirect URLs limited to it.
+
+### D. Verify sign-up is rejected (before creating the owner)
+```bash
+curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<ref>.supabase.co/auth/v1/signup" \
+  -H "apikey: <anon key>" -H "Content-Type: application/json" \
+  -d '{"email":"probe@example.test","password":"Probe-pass-123"}'
+```
+Expected: HTTP 422, `signup_disabled`. If it returns 200, **stop**, fix §C, then delete the probe user and its profile in the Dashboard. Also try `POST /auth/v1/signup` with empty body `{}` (anonymous) and expect rejection.
+
+Local note (learned in this review): editing `config.jsonc` has no effect on a running local stack. Run `supabase stop && supabase start`, then re-probe. Local probe result after restart: 422 `signup_disabled`.
+
+### E. Migrations
+- [ ] `npx supabase db push --dry-run` and read the list: exactly `20260101000000_schema_rls.sql` and `20260101000100_rpcs.sql`.
+- [ ] `npx supabase db push`
+- [ ] `seed.sql` is **not** pushed and must not be run on Cloud (it holds local sample data).
+- [ ] Verify in SQL Editor: all public tables have RLS on (`select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind='r';`), bucket `store-assets` exists and is private, `select * from pg_publication_tables where pubname='supabase_realtime';` lists only `categories`, `products`, `product_variants`.
+
+### F. Owner
+- [ ] Create and promote the owner exactly as §1. Verify with the select.
+- [ ] Create seller accounts.
+
+### G. Production data initialization (real data only)
+`settings` gets its single row from the migration. Everything else is entered through the app/RPCs as the owner:
+- [ ] Set PromptPay ID / upload the QR image (owner only).
+- [ ] Create categories and products with `create_product` (via the app). Do not copy local rows.
+- [ ] Opening stock: set through `adjust_stock` (mode `set`, reason e.g. "opening stock") so the movement history is correct.
+
+### H. Frontend env vars (Vercel, Production scope)
+- [ ] `VITE_SUPABASE_URL` = Cloud URL
+- [ ] `VITE_SUPABASE_ANON_KEY` = Cloud anon key
+- [ ] Nothing else Supabase-related. No service-role key, no DB password, no `DB_URL`.
+- [ ] Preview/dev scopes point at local or a separate non-production project, never at production data.
+- [ ] `.env*` stay git-ignored.
+
+### I. Post-deploy smoke tests (run against Cloud, with the real owner and one test seller you then deactivate)
+1. Anon key, no session: `GET /rest/v1/products` returns no rows / 401; `POST /rest/v1/rpc/checkout` rejected.
+2. Seller signs in. Can read products, run `preview_checkout`, `checkout`, `cancel_order`, `adjust_stock`.
+3. Seller direct `PATCH /rest/v1/product_variants` setting `stock` → rejected. Seller `PATCH /rest/v1/settings` → no effect/rejected. Seller `PATCH profiles` `role` → rejected.
+4. Owner updates settings and uploads the QR; seller can read the QR but cannot upload.
+5. Checkout with QR: one order, items, one sale movement, stock decreased. Replay the same `client_request_id` → `replayed = true`, no second deduction.
+6. Cancel with reason → stock restored once; cancel again → rejected.
+7. Deactivate the test seller → all of the above return `FORBIDDEN`.
+8. Realtime: change a variant stock in one session; another session sees it.
+9. Reconcile or delete test orders: they are real rows in production. Prefer a cancelled order with a clear reason, then note it, since `delete` is not granted. (Or run smoke tests on a staging project first; see risk R8 in SECURITY-REVIEW.)
+
+### J. Rollback
+- Migrations are forward-only. Before the first real sale, a bad migration can be undone by resetting the Cloud database from Dashboard (Settings → Database) and re-pushing. After real data exists, write a new corrective migration; never edit applied migrations.
+- Enable backups appropriate to the plan; note that free-tier projects have no point-in-time recovery.
+
+---
+
+## 3. Local commands (dev/test only)
+
+```bash
+npx --no-install supabase start
+npx --no-install supabase db reset      # migrations + seed.sql
+npx --no-install supabase test db       # pgTAP (124 assertions)
+npm run db:test:concurrency             # two+ real connections (local URLs only)
+npm run check                           # lint, typecheck, vitest, build
+```
