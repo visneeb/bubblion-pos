@@ -199,6 +199,7 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 |---|---|---|
 | M0 | Scaffold, strict TS, lint boundaries, Tailwind + shadcn, tokens, theme toggle, CI, money helper + tests | `npm run check` passes, empty app themed |
 | M1 | Schema, constraints, RLS, grants, triggers, helpers, seed, generated types (migrations tested locally, then pushed to Cloud) | pgTAP proves RLS and grants |
+| M1b | Staging gate: separate Cloud Staging project, signup probe, migrations, RLS/RPC/Realtime checks, smoke tests S1–S8, Cloud concurrency script (anon key + two users), CI job for `db reset` + pgTAP + concurrency (see `docs/STAGING-DEPLOYMENT.md`) | Evidence log filled; gate to any Production push. Frontend M2+ can proceed against local meanwhile |
 | M2 | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected |
 | M3 | Products, variants, categories, `create_product`, `adjust_stock`, movements | Audit fields correct |
 | M4 | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
