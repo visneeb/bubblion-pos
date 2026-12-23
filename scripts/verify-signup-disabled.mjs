@@ -2,8 +2,8 @@
 // Usage: node --env-file=.env.local scripts/verify-signup-disabled.mjs
 // Caution: if the project is misconfigured the probe CREATES a user. Delete it in the Dashboard and exit code is 1.
 const url = process.env.VITE_SUPABASE_URL
-const key = process.env.VITE_SUPABASE_ANON_KEY
-if (!url || !key) throw new Error('VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are required')
+const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+if (!url || !key) throw new Error('VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are required')
 
 async function post(path, body) {
   const res = await fetch(`${url}/auth/v1/${path}`, {

@@ -94,7 +94,7 @@ Local note (learned in this review): editing `config.jsonc` has no effect on a r
 
 ### H. Frontend env vars (Vercel, Production scope)
 - [ ] `VITE_SUPABASE_URL` = Cloud URL
-- [ ] `VITE_SUPABASE_ANON_KEY` = Cloud anon key
+- [ ] `VITE_SUPABASE_PUBLISHABLE_KEY` = Cloud anon key
 - [ ] Nothing else Supabase-related. No service-role key, no DB password, no `DB_URL`.
 - [ ] Preview/dev scopes point at local or a separate non-production project, never at production data.
 - [ ] `.env*` stay git-ignored.
@@ -127,4 +127,8 @@ npm run check                           # lint, typecheck, vitest, build
 npm run verify:signup                   # signup + anonymous probe; reads .env.local ONLY (local stack)
 ```
 
-`.env.local` (gitignored) holds the local `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` and overrides `.env` in Vite dev. `verify:signup` POSTs a real signup request: run it only against a project you intend to probe. If it ever reports signup open, it may have created a user; delete that user in the Dashboard.
+`.env.local` (gitignored) holds the local `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` and overrides `.env` in Vite dev. `verify:signup` POSTs a real signup request: run it only against a project you intend to probe. If it ever reports signup open, it may have created a user; delete that user in the Dashboard.
+
+**Build guard.** `npm run build` (and Vercel) abort with `Build aborted: missing or invalid env var(s): <NAMES>` when `VITE_SUPABASE_URL` or `VITE_SUPABASE_PUBLISHABLE_KEY` is absent or invalid. Messages list variable names only. `.env.local` overrides `.env`, so a local build embeds the local stack; never deploy a locally built `dist/`.
+
+**Local Owner for UI testing.** Create the user with the local admin API (local service key from `supabase status`, shell only), then promote with `docker exec supabase_db_POS psql -U postgres -c "update public.profiles set role='owner' where id=(select id from auth.users where email='<email>')"` (same as §1 step 3). Local test accounts: `m2-owner@`, `m2-seller@`, `m2-inactive@example.com`.

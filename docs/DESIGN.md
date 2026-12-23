@@ -162,7 +162,7 @@ State changes 100ms ease-out. Surfaces enter in 220ms `cubic-bezier(0.2, 0, 0, 1
 
 ## Components
 
-Badge (`badge-numeric`, `badge-dot`), Button (`button-primary`, `button-icon`, `button-with-icon`), Card (`card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`), Input field (`input-field-text`, `input-field-icon`), Modal (`modal-standard`, `modal-alert`, `modal-drawer`). A combined sticker sheet is in `docs/components/sticker-sheet.html` (covers colors, type, buttons, badges, inputs, cards, modal; the drawer and alert modal variants are not shown there).
+Badge (`badge-numeric`, `badge-dot`), Button (`button-primary`, `button-icon`, `button-with-icon`), Card (`card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`), Input field (`input-field-text`, `input-field-icon`), Modal (`modal-standard`, `modal-alert`, `modal-drawer`). A combined sticker sheet is in `docs/components/sticker-sheet.html` (latest approved version, copied unmodified; it shows `฿`, but the app uses the `THB` prefix) (covers colors, type, buttons, badges, inputs, cards, modal; the drawer and alert modal variants are not shown there).
 
 ### Badge rules (from the latest sticker sheet)
 

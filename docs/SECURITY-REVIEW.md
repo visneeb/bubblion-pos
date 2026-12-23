@@ -53,5 +53,16 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 - **R7 Deactivation is SQL-only**; no UI. The owner can deactivate themselves by SQL and lock out the project; keep the Dashboard access.
 - **R8 Production smoke tests create real orders.** There is no DELETE; test orders can only be cancelled (stock restores, rows remain and show in history). A throwaway staging project avoids this.
 - **R9 Deactivated users' JWTs stay valid until expiry.** No data access results because every policy and RPC checks `is_active` live, but the session itself is not revoked.
-- **R10 Documentation drift:** `docs/components/sticker-sheet.html` still shows the old mono font and the ฿ symbol (design reference only, not code).
+- **R10 Documentation drift:** `docs/components/sticker-sheet.html` (latest approved sheet, copied unmodified 2026-12-23) shows the ฿ symbol; the app uses the `THB` prefix per `DESIGN.md`. The sheet is a reference only, not code.
 - **R11 `supabase/seed.sql` is dev-only.** It must never be run on Cloud; nothing in the pipeline prevents that except discipline.
+
+## M2 final review (2026-12-23)
+
+**Cloud incident (disclosed).** An early run of `npm run verify:signup` read `.env`, which points at the Cloud project. Two requests were sent: signup returned HTTP 400 `email_address_invalid` and anonymous sign-in returned HTTP 422 `anonymous_provider_disabled`. No user was created as far as the responses show, but nothing was checked in the Cloud logs.
+- **Cloud signup is NOT verified as disabled.** The 400 came from email validation, before the signup gate was evaluated, so it says nothing about the setting. Verify through Dashboard → Authentication → Sign In / Providers (evidence: screenshot or exported setting) and a probe with a valid-format address against **Staging**, per `STAGING-DEPLOYMENT.md`. Do not probe Production.
+- `verify:signup` now reads `.env.local` only (local stack). The anonymous probe result (422) is the only Cloud-side fact established, and only for the anonymous provider.
+- Owner to-do: look at Dashboard → Authentication → Users and Logs for any user or request from the probe time.
+
+**Reviewed, no change needed:** no service-role key anywhere in `src/`, `index.html`, `scripts/`, `vite.config.ts` or the built bundle (the only `sb_secret_` match in `dist` is supabase-js's own key-prefix check). Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are read by the frontend. `.env` and `.env.local` are git-ignored; only `.env.example` is tracked. The local bootstrap used the local service key through the local admin API from the shell only (never in frontend code).
+
+**R12 `dist/` built locally embeds whatever `.env.local` holds** (the local URL and key). Vercel builds have no `.env*` files, so production is unaffected, but never deploy a locally built `dist/`.
