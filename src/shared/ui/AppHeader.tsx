@@ -1,13 +1,13 @@
-import { BookOpen, Wifi, WifiOff } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { useOnline } from '@/shared/hooks/useOnline'
-import { cn } from '@/shared/lib/utils'
-import { ThemeToggle } from './ThemeToggle'
+import { BookOpen, Wifi, WifiOff } from "lucide-react";
+import type { ReactNode } from "react";
+import { useOnline } from "@/shared/hooks/useOnline";
+import { cn } from "@/shared/lib/utils";
+import { ThemeToggle } from "./ThemeToggle";
 
 // Glass navigation bar from the Stitch reference. The status badge is real
 // (browser online state); checkout needs a connection, so offline is a warning.
 export function AppHeader({ children }: { children?: ReactNode }) {
-  const online = useOnline()
+  const online = useOnline();
   return (
     <header className="glass shadow-ambient mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
       <div className="flex items-center gap-3">
@@ -20,18 +20,22 @@ export function AppHeader({ children }: { children?: ReactNode }) {
         <span
           role="status"
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold',
+            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
             online
-              ? 'bg-success-container text-success-container-foreground'
-              : 'bg-warning-container text-warning-container-foreground',
+              ? "bg-success-container text-success-container-foreground"
+              : "bg-warning-container text-warning-container-foreground",
           )}
         >
-          {online ? <Wifi className="size-3.5" aria-hidden /> : <WifiOff className="size-3.5" aria-hidden />}
-          {online ? 'Online' : 'Offline'}
+          {online ? (
+            <Wifi className="size-3.5" aria-hidden />
+          ) : (
+            <WifiOff className="size-3.5" aria-hidden />
+          )}
+          {online ? "Online" : "Offline"}
         </span>
         {children}
         <ThemeToggle />
       </div>
     </header>
-  )
+  );
 }
