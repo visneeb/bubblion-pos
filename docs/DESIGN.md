@@ -173,3 +173,7 @@ Badge (`badge-numeric`, `badge-dot`), Button (`button-primary`, `button-icon`, `
 ### Sign-in screen: reference vs. product
 
 The Stitch "seller selection" screen is a visual reference only. Kept: glass header, pill buttons, card on gradient, 44-48px targets. Changed: the seller list became an email/password form (selecting a name is never authentication). Removed: fake "Synced (3)" and hardcoded booth label (replaced by a real Online/Offline badge); "Booth Lead / Co-Seller" titles (roles are only owner/seller).
+
+## Product and inventory screens (M3, from the Stitch tablet references)
+
+Kept: rail and card layout, pill chips, cards with variant rows, StockBadge colours. Changed for product rules: the inline `-` / `+` steppers became **Adjust** (a reason is mandatory and every change is audited); photo upload and Delete Product were dropped (no storage, no delete grant; deactivation replaces delete); stock is editable only at creation; `฿` is shown as `THB`; filters are All / Low stock / Out of stock / Inactive plus category and search; Home and Stock are the only rail items until other screens exist.

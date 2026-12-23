@@ -46,7 +46,7 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 
 - **R1 Cloud sign-up gate is unverified.** Local sign-up was actually **open** until the stack was restarted after editing `config.jsonc`. On Cloud the config file is not applied by `db push`; the toggles must be set in the Dashboard and probed (OPERATIONS §2C–D) before creating any user.
 - **R2 Concurrency/security tests ran only locally.** Cloud (pooler, different Postgres minor, Auth settings) is untested until the post-deploy smoke tests are run.
-- **R3 SKU uniqueness is case-sensitive.** `ABC-1` and `abc-1` can coexist. Not changed (no business rule given).
+- **R3 SKU uniqueness is case-sensitive: RESOLVED locally in M3** (`upper(btrim(sku))` and `lower(btrim(name))` unique indexes, pgTAP and concurrency tested). Not yet on Cloud.
 - **R4 Bucket limits (size, MIME) are enforced by the Storage API**, not by the database; SQL-level inserts into `storage.objects` by the owner are not size-checked.
 - **R5 Orders/movements are not realtime.** Sellers see other sellers' sales on next fetch, not live. Decision for M7.
 - **R6 Payment is columns on `orders`, not a separate table.** Intentional (YAGNI, constrained per method); revisit if multiple payments per order or refunds-to-method arrive.
@@ -66,3 +66,13 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 **Reviewed, no change needed:** no service-role key anywhere in `src/`, `index.html`, `scripts/`, `vite.config.ts` or the built bundle (the only `sb_secret_` match in `dist` is supabase-js's own key-prefix check). Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are read by the frontend. `.env` and `.env.local` are git-ignored; only `.env.example` is tracked. The local bootstrap used the local service key through the local admin API from the shell only (never in frontend code).
 
 **R12 `dist/` built locally embeds whatever `.env.local` holds** (the local URL and key). Vercel builds have no `.env*` files, so production is unaffected, but never deploy a locally built `dist/`.
+
+## M3 review (2026-12-23, local only)
+
+- **Found by the existing structural test:** the two new RPCs were executable by `anon` through PUBLIC (default privileges do not cover them). Fixed with an explicit `revoke ... from public, anon` before the grant; the test now passes. Lesson: every new function needs that revoke.
+- **Closed bypasses:** direct `is_active` writes and direct `products` INSERT were possible through PostgREST and would have broken the variant invariants. Both privilege paths (table and column) are revoked and asserted. On this Postgres a table-level REVOKE also clears column grants; the explicit column revokes are defence in depth.
+- **Concurrency:** product-row lock serialises variant/product activation. Negative control run (lock removed): both sessions succeeded and the race test failed.
+- **R13 invariant scope.** "An active product has an active variant" holds for every path through the API. It does not stop the `postgres` role / SQL editor, which bypasses grants (same as every rule here).
+- **R14 Partial add-variant.** Adding a variant with starting stock is two calls (insert, then `adjust_stock`). If the second fails the variant exists at stock 0; the UI says so and the seller uses Adjust.
+- **R15 Last-write-wins** on product/variant edits (no optimistic lock), as already documented in ARCHITECTURE section 10.
+- **Low-stock threshold:** the app uses 3. `dashboard_summary.low_stock` still uses 5. Must be changed to 3 before M7 (tracked in the M7 roadmap row).

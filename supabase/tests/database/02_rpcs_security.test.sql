@@ -35,7 +35,8 @@ insert into public.orders (seller_id, client_request_id, payment_method, subtota
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
               and p.proname not in ('adjust_stock', 'cancel_order', 'checkout', 'create_product',
-                                    'dashboard_summary', 'is_active_seller', 'is_owner', 'preview_checkout')),
+                                    'dashboard_summary', 'is_active_seller', 'is_owner', 'preview_checkout',
+                                    'set_product_active', 'set_variant_active')),
   0, 'authenticated can execute only the intended public functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')),
