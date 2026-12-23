@@ -28,6 +28,7 @@
   --tertiary: #9d3d65;
   --tertiary-foreground: #fff7f7;
   --tertiary-container: #fc8ab5;
+  --tertiary-container-foreground: #5e0734;
   --destructive: #b81c44;
   --destructive-foreground: #fff7f7;
   --destructive-container: #f95070;
@@ -68,6 +69,7 @@
   --tertiary: #ff9fc1;
   --tertiary-foreground: #6b153e;
   --tertiary-container: #fc8ab5;
+  --tertiary-container-foreground: #5e0734;
   --destructive: #ff6e84;
   --destructive-foreground: #490013;
   --destructive-container: #a20236;
@@ -109,6 +111,7 @@
   --color-tertiary: var(--tertiary);
   --color-tertiary-foreground: var(--tertiary-foreground);
   --color-tertiary-container: var(--tertiary-container);
+  --color-tertiary-container-foreground: var(--tertiary-container-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-container: var(--destructive-container);

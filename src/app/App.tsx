@@ -12,7 +12,7 @@ export default function App() {
       <AuthGate>
         {(profile) => (
           <Routes>
-            <Route element={<AppShell />}>
+            <Route element={<AppShell profile={profile} />}>
               <Route index element={<SignedInHome profile={profile} />} />
               <Route path="stock" element={<StockPage />} />
               <Route path="stock/new" element={<ProductFormPage />} />
