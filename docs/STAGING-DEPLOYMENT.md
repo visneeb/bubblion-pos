@@ -85,7 +85,7 @@ Run the same assertions as the local pgTAP structural checks. Paste the results 
 7. Create one test seller the same way (no promotion).
 
 ### A9. Staging env wiring
-- [ ] Vercel **Preview** scope (or a dedicated Staging environment) holds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` of **Staging**. Production scope is untouched.
+- [ ] Vercel **Preview** scope (or a dedicated Staging environment) holds `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` of **Staging**. Production scope is untouched.
 - [ ] No service-role key, DB password or connection string in any Vercel variable or `.env*` committed file (`git`/file search for `service_role` and `postgres://` finds nothing in tracked files).
 
 ---

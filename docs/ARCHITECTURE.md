@@ -1,6 +1,6 @@
 # Comic Square POS: Architecture (v3, approved)
 
-Status: approved design, M0 and M1 complete and hardened (124 pgTAP assertions + 6 concurrency tests pass locally, nothing pushed to Cloud), M2 next. Update this file whenever a decision changes.
+Status: approved design, M0 and M1 complete and hardened (124 pgTAP assertions + 6 concurrency tests pass locally, nothing pushed to Cloud), M2 (auth + sign-in UI) built, verified locally only. Update this file whenever a decision changes.
 Visual design: see [DESIGN.md](DESIGN.md) (Lavender Dream), the main design reference.
 
 ## 1. Scope and business rules
@@ -172,7 +172,7 @@ All RPCs: first check `is_active_seller()`, take the actor from `auth.uid()`, ra
 Rules:
 1. Migrations in `supabase/migrations/` are the only way the schema changes. Test them locally (`supabase db reset`, `supabase test db`) before `supabase db push` to Cloud. No editing the production schema in the dashboard.
 2. Types are generated with `supabase gen types typescript` from the migrated schema and committed.
-3. Frontend env vars are only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, separate per environment. `.env*` files are git-ignored except `.env.example` (placeholders only).
+3. Frontend env vars are only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, separate per environment. `.env*` files are git-ignored except `.env.example` (placeholders only).
 4. The service-role key and database password never appear in the frontend, in the repo, or in Vercel's frontend env vars. The CLI uses `supabase login` and `supabase link`; CI secrets (if added later) live in the CI secret store.
 5. Owner account provisioning and the sign-up-disabled setting are configured in the Cloud dashboard (see section 3); local `supabase/config.toml` mirrors the sign-up-disabled setting so tests match production.
 
@@ -200,7 +200,7 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 | M0 | Scaffold, strict TS, lint boundaries, Tailwind + shadcn, tokens, theme toggle, CI, money helper + tests | `npm run check` passes, empty app themed |
 | M1 | Schema, constraints, RLS, grants, triggers, helpers, seed, generated types (migrations tested locally, then pushed to Cloud) | pgTAP proves RLS and grants |
 | M1b | Staging gate: separate Cloud Staging project, signup probe, migrations, RLS/RPC/Realtime checks, smoke tests S1–S8, Cloud concurrency script (anon key + two users), CI job for `db reset` + pgTAP + concurrency (see `docs/STAGING-DEPLOYMENT.md`) | Evidence log filled; gate to any Production push. Frontend M2+ can proceed against local meanwhile |
-| M2 | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected |
+| M2 | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected. **Done locally**: email/password sign-in (`features/auth`), persisted session, `AuthGate` (inactive = no profile row = "Account not active"), Switch seller = local sign-out + query cache clear. `npm run verify:signup` passes locally. **Cloud signup gate unverified** (see SECURITY-REVIEW M2 section). Frontend env is `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`; the build aborts if either is missing. Register UI is a placeholder until M3/M4 |
 | M3 | Products, variants, categories, `create_product`, `adjust_stock`, movements | Audit fields correct |
 | M4 | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
 | M5 | `preview_checkout`, `checkout`, cash and QR flow, owner settings (QR) | Concurrency, idempotency, rollback tests pass |

@@ -22,17 +22,24 @@
   --muted-foreground: #615d68;
   --accent: #ece6f0;
   --accent-foreground: #34313a;
+  --primary-container: #d1c1fa;
+  --primary-container-foreground: #473a6a;
+  --surface-low: #f8f2fa;
   --tertiary: #9d3d65;
   --tertiary-foreground: #fff7f7;
   --tertiary-container: #fc8ab5;
   --destructive: #b81c44;
   --destructive-foreground: #fff7f7;
+  --destructive-container: #f95070;
+  --destructive-container-foreground: #560018;
   --success: #1b7a4e;
   --success-foreground: #ffffff;
   --success-container: #d8f5e5;
+  --success-container-foreground: #0b462b;
   --warning: #9a5b00;
   --warning-foreground: #ffffff;
   --warning-container: #fff0d6;
+  --warning-container-foreground: #5c3400;
   --border: #b5b0bb;
   --input: #b5b0bb;
   --ring: #645789;
@@ -55,11 +62,16 @@
   --muted-foreground: #aea9b4;
   --accent: #27242d;
   --accent-foreground: #eae3ef;
+  --primary-container: #574d72;
+  --primary-container-foreground: #e9deff;
+  --surface-low: #141218;
   --tertiary: #ff9fc1;
   --tertiary-foreground: #6b153e;
   --tertiary-container: #fc8ab5;
   --destructive: #ff6e84;
   --destructive-foreground: #490013;
+  --destructive-container: #a20236;
+  --destructive-container-foreground: #ffacb4;
   --border: #4a4650;
   --input: #4a4650;
   --ring: #cdc0ec;
@@ -91,17 +103,24 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-primary-container: var(--primary-container);
+  --color-primary-container-foreground: var(--primary-container-foreground);
+  --color-surface-low: var(--surface-low);
   --color-tertiary: var(--tertiary);
   --color-tertiary-foreground: var(--tertiary-foreground);
   --color-tertiary-container: var(--tertiary-container);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-container: var(--destructive-container);
+  --color-destructive-container-foreground: var(--destructive-container-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-container: var(--success-container);
+  --color-success-container-foreground: var(--success-container-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-container: var(--warning-container);
+  --color-warning-container-foreground: var(--warning-container-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -113,7 +132,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-linear-to-br from-background via-surface-low to-[color-mix(in_srgb,var(--primary-container)_30%,var(--background))] bg-fixed text-foreground font-sans antialiased;
   }
   h1, h2, h3, h4 {
     @apply font-heading;
