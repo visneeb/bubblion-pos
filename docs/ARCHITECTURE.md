@@ -1,0 +1,219 @@
+# Comic Square POS: Architecture (v3, approved)
+
+Status: approved design, M0 and M1 complete and hardened (124 pgTAP assertions + 6 concurrency tests pass locally, nothing pushed to Cloud), M2 next. Update this file whenever a decision changes.
+Visual design: see [DESIGN.md](DESIGN.md) (Lavender Dream), the main design reference.
+
+## 1. Scope and business rules
+
+Web POS (responsive PWA) for a comic-event merchandise booth. Several sellers use different devices against one shared catalog and inventory. PostgreSQL is the source of truth for prices, stock and completed sales.
+
+Rules that shape everything:
+- Every product has at least one variant. A variant owns SKU, price and stock.
+- Inactive products never appear in POS selection.
+- Stock never goes negative. A cart reserves nothing. Stock and prices are re-validated at checkout.
+- Checkout and cancellation are atomic database operations. Checkout is idempotent.
+- Order items snapshot product name, variant name, SKU and unit price.
+- A cancellation needs a reason and restores stock exactly once.
+- QR payment is verified manually by the seller. No bank integration. No receipts.
+- THB only. Money is **integer satang** (`bigint`; 1 THB = 100 satang). `THB` formatting happens only in the presentation layer.
+- No offline checkout. No offline queue. Cached browsing and a persisted cart are allowed.
+
+## 2. Permission matrix
+
+| Capability | owner | seller | anon |
+|---|---|---|---|
+| Products, variants, categories: create, edit, activate | yes | yes | no |
+| Adjust stock, view movements | yes | yes | no |
+| Checkout, view all orders, cancel any order | yes | yes | no |
+| View profiles and settings | yes | yes | no |
+| **Update PromptPay QR / store settings** | **yes** | **no** | no |
+| Create, deactivate sellers, change roles | Supabase Dashboard only (service role, never in app code) | no | no |
+
+There are two roles, `owner` and `seller`, in `profiles.role`. There is no RBAC framework. Operational permissions are identical for both. Only settings differ.
+
+**Enforcement is database-side:** RLS, column grants and `SECURITY DEFINER` RPCs. The UI hides the Settings screen from sellers as a convenience only.
+
+## 3. Identity and provisioning
+
+- Public sign-up is disabled in Supabase Auth. Anonymous sign-ins are disabled.
+- The owner creates seller accounts in the Supabase Dashboard.
+- Every auth user gets a profile through a trigger `on auth.users insert`: `role='seller'`, `is_active=true`, `display_name` taken from user metadata or the email prefix. `profiles.id` is the auth user id.
+- **No profile or `is_active=false` means no access.** Every policy and RPC starts with `is_active_seller()`, so a stray auth user without a profile can do nothing.
+- Owner bootstrap is a one-time privileged SQL statement run in the Dashboard SQL Editor (role `postgres`). Exact steps and the Cloud deployment checklist: `docs/OPERATIONS.md`. Clients cannot do it: `authenticated` has no INSERT on `profiles` and no UPDATE on `role` or `is_active` (pgTAP-verified).
+- Deactivation is `update profiles set is_active=false`, done in the Dashboard.
+- `seller_id`, `performed_by`, `created_by`, `updated_by` and `cancelled_by` are always set from `auth.uid()` inside triggers or RPCs. A client-sent value is ignored or rejected.
+- Sellers have no UPDATE grant on `role` or `is_active`. They may update only their own `display_name`.
+- Residual risk: `is_active` defaults to true, so the "sign-up disabled" setting is the gate. M2 adds a verification script that calls the signup endpoint with the anon key and expects failure.
+
+The Lavender Dream design says "no login screens, sellers tap their profile". That is superseded by the approved Supabase Auth decision. Each device signs in once with a long-lived session. The sign-in screen is styled in the same system. A "Switch seller" action signs out and returns to sign-in.
+
+## 4. Architecture
+
+```
+Presentation   components, pages        (React, Tailwind, shadcn)
+Application    feature hooks            (TanStack Query, Zustand cart)
+Domain         pure TS                  (cart math, money, checkout state machine, error codes)
+Infrastructure features/*/api/*.ts      (the only code importing supabase-js) -> Postgres tables + RPCs
+```
+
+- The Supabase SDK is imported only from `features/*/api/` and `shared/lib/supabase.ts` (lint enforced). Domain files may not import React, Supabase, TanStack or Zustand (lint enforced).
+- Critical writes happen only in `SECURITY DEFINER` Postgres functions with `set search_path = ''`.
+- Realtime only invalidates TanStack Query caches. It never patches state from event payloads.
+- Types come from `supabase gen types` plus Zod parsing of RPC responses at the boundary.
+- Client cart math is for display only. The server recomputes everything.
+
+### Folder structure
+
+```
+src/
+  app/                 providers, shell, routing (when added)
+  features/
+    auth/  sellers/  products/  inventory/  cart/  checkout/  orders/  dashboard/  settings/
+      (each: components/ hooks/ api/ domain/ schemas/ index.ts)
+  shared/
+    ui/                shadcn components
+    lib/               supabase.ts, money.ts, env.ts, utils.ts
+    hooks/
+supabase/migrations/   schema, RLS, functions
+supabase/tests/        pgTAP
+docs/
+```
+
+A feature imports `shared/` and other features only through their `index.ts`.
+
+## 5. Schema
+
+All ids are `uuid`. Money columns are `bigint` with `CHECK (>= 0)` and a `_satang` suffix.
+
+| Table | Columns |
+|---|---|
+| profiles | `id` (FK auth.users), `display_name`, `role` (`owner`/`seller`), `is_active`, `created_at` |
+| categories | `id`, `name` unique, `is_active`, audit cols |
+| products | `id`, `category_id`, `name`, `description`, `is_active`, audit cols |
+| product_variants | `id`, `product_id`, `name`, `sku` unique, `price_satang`, `stock` (`CHECK >= 0`), `is_active`, audit cols |
+| orders | `id`, `order_no`, `seller_id`, `client_request_id` unique, `status` (`completed`/`cancelled`), `payment_method` (`cash`/`promptpay_qr`), `subtotal_satang`, `total_satang`, `cash_received_satang`, `change_given_satang`, `cancel_reason`, `cancelled_by`, `cancelled_at`, `created_at` |
+| order_items | `id`, `order_id`, `variant_id`, `product_name`, `variant_name`, `sku`, `unit_price_satang`, `quantity` (`> 0`), `line_total_satang` |
+| stock_movements | `id`, `variant_id`, `type`, `delta`, `stock_before`, `stock_after`, `order_item_id`, `reason`, `performed_by`, `created_at` |
+| settings | single row: `promptpay_qr_url`, `updated_by`, `updated_at` |
+
+- Audit cols are `created_by`, `created_at`, `updated_by`, `updated_at`, filled by a trigger from `auth.uid()`.
+- Orders check: `status='cancelled'` requires `cancel_reason`, `cancelled_by` and `cancelled_at`. Cash orders require `cash_received_satang >= total_satang`. `total_satang = subtotal_satang` for now (no discounts).
+- Partial unique index on `stock_movements(order_item_id) WHERE type='cancel_restore'`.
+- Indexes: `orders(created_at desc)`, `orders(seller_id, created_at desc)`, `order_items(order_id)`, `stock_movements(variant_id, created_at desc)`, `product_variants(product_id)`.
+- FKs from history tables use `ON DELETE RESTRICT`. Nothing is hard-deleted.
+- `bigint` arrives in JS as `number` and is exact up to 2^53 satang. The Zod `satang` schema requires a safe non-negative integer.
+
+## 6. RLS and grants
+
+- `anon`: no grants on anything.
+- Helpers (`SECURITY DEFINER`, `STABLE`, `search_path=''`): `is_active_seller()` and `is_owner()` (active and role = owner).
+- **categories, products, product_variants:** SELECT, INSERT, UPDATE for `is_active_seller()`. No DELETE. On variants, the column grant for UPDATE excludes `stock`, and INSERT sets stock to 0. Initial stock goes through `create_product`.
+- **orders, order_items, stock_movements:** SELECT for `is_active_seller()`. No INSERT, UPDATE or DELETE grants. Only RPCs write.
+- **profiles:** SELECT of all rows for `is_active_seller()` (historic sellers must resolve to names). UPDATE grant only on `display_name`, with a policy `id = auth.uid()`.
+- **settings:** SELECT for `is_active_seller()`. INSERT, UPDATE, DELETE only `WITH CHECK (is_owner())`.
+- **Storage bucket for the QR image:** read for active sellers, write for the owner only (same helper).
+- Realtime publications cover products, product_variants and categories. Realtime respects RLS.
+
+## 7. Transaction flows
+
+All RPCs: first check `is_active_seller()`, take the actor from `auth.uid()`, raise errors with stable codes (`OUT_OF_STOCK`, `PRICE_CHANGED`, `PRODUCT_INACTIVE`, `ALREADY_CANCELLED`, `INSUFFICIENT_CASH`, `REASON_REQUIRED`, `VALIDATION`).
+
+**`preview_checkout(items)`:** read-only. Shares a SQL helper `price_cart(items)` with `checkout`. Returns server-computed total in satang and per-line problems. The UI calls it when the seller taps Charge. For QR, the amount shown beside the QR is this server total.
+
+**`checkout(client_request_id, items, payment_method, cash_received_satang, expected_total_satang)`:**
+1. If an order with this `client_request_id` exists, return it.
+2. Validate items (non-empty, quantity > 0, merge duplicates), then lock variants `ORDER BY id FOR UPDATE`.
+3. `price_cart`: reject inactive or missing variants and products, reject stock below quantity, compute lines and total in satang from database prices.
+4. If `expected_total_satang` differs, raise `PRICE_CHANGED`. For cash, require `cash_received >= total` and compute change.
+5. Insert order and items with snapshots, decrement stock, insert `sale` movements.
+6. One transaction, so any failure leaves nothing. If two requests share a key, the loser catches `unique_violation` and returns the winner's order.
+
+**QR payment (UI-only pending):** the dialog is a state machine `reviewing → awaiting_qr_payment → submitting → completed | failed`. While awaiting, nothing exists in the database. The screen shows the QR, the server-computed amount, and the warning "Not verified automatically. Check your banking app before confirming." Only the seller's "Payment received" tap calls `checkout`.
+
+**Consistency guarantees (the four pre-implementation requirements):**
+1. *QR confirmation and order creation cannot diverge:* the order, items, payment fields and stock deduction are written in one RPC transaction. A pending QR has no database presence. A lost response is safe, because the retry reuses the same `client_request_id`.
+2. *Money:* `bigint` satang everywhere in the database. Integer satang in TS. Display formatting only in `shared/lib/money.ts`. No floats in calculations. Non-negative integer checks in SQL (`CHECK`) and in Zod.
+3. *Seller identity:* `seller_id` comes only from `auth.uid()`. Clients cannot supply it. Every access requires an active profile linked to an auth user.
+4. *Owner-only settings:* settings writes need `is_owner()` in RLS. Sellers have no way to write settings, including through direct API calls. A pgTAP test proves it.
+
+**Customer paid, but seller has not confirmed (or checkout fails after payment):**
+- The cart is persisted, so a refresh or dead battery loses nothing.
+- The idempotency key is persisted with the cart and regenerated only when the cart contents change. Re-opening Charge and confirming therefore cannot produce a duplicate order if an earlier confirm actually succeeded.
+- If checkout fails with `OUT_OF_STOCK` or `PRICE_CHANGED` after the customer has paid, the failure screen says so plainly. The seller can edit the cart and confirm again, or refund manually outside the POS. Nothing is partially written.
+- Because the amount is shown from `preview_checkout`, the window for this is the time between preview and confirmation. It cannot be removed without reserving stock.
+
+**`cancel_order(order_id, reason)`:** requires a non-empty trimmed reason. Lock the order `FOR UPDATE`. If status is not `completed`, raise `ALREADY_CANCELLED`. Lock item variants in sorted order. Add quantities back and insert `cancel_restore` movements linked by `order_item_id` (the unique index is the last line of defence). Set status, `cancelled_by`, `cancelled_at`, `cancel_reason`. Items are kept.
+
+**`adjust_stock(variant_id, mode, quantity, reason)`:** reason required. Lock the row. Add `+q`, Remove `-q`, Set `=q`. Reject a negative result. Insert a movement with the signed `delta`, `stock_before`, `stock_after`, `performed_by`.
+
+**`create_product(product, variants[])`:** atomic. Requires at least one variant. Initial stock is written as `initial` movements with a reason.
+
+**`dashboard_summary(from, to, seller_id?)`:** store-wide revenue, order count, units sold. Cancelled orders are counted separately and excluded from revenue. Includes a per-seller breakdown and low-stock list. Day boundaries use `Asia/Bangkok`.
+
+## 8. Offline and PWA
+
+- Service worker caches the app shell. Cached catalog is persisted with TanStack Query persistence (queries only, never orders or mutations) and cleared on sign-out. Cached prices show "last updated".
+- The cart is persisted by Zustand (`{variantId, qty}` only, plus the checkout key), cleared on sign-out, and revalidated against the database on load.
+- `useOnlineStatus` shows an offline banner. `navigator.onLine` can lie, so request failures are always treated as failures.
+- **TanStack Query pauses mutations offline and resumes them on reconnect by default. That is an offline queue.** The query client sets `networkMode: 'always'` for mutations, mutations are never persisted, and a unit test pins this.
+- Checkout, cancel, stock adjustment and product creation are disabled while offline.
+
+## 8b. Environments (Supabase Cloud in production)
+
+**Production is Supabase Cloud** (managed Postgres, Auth, Realtime, Storage). Nothing is self-hosted and there are no extra backend servers: the SPA on Vercel talks directly to Supabase with the anon key, and all rules live in SQL (RLS and RPCs).
+
+| | Local development / tests | Production |
+|---|---|---|
+| Backend | Local Supabase (Supabase CLI + Docker), throwaway | Supabase Cloud project |
+| Purpose | Develop and test migrations, pgTAP, seed data | Real booth data |
+| Frontend config | `.env.local` (local URL + local anon key) | Vercel env vars (cloud URL + cloud anon key) |
+| Data | Seed data, reset freely (`supabase db reset`) | Never reset; schema changes only via reviewed migrations |
+
+Rules:
+1. Migrations in `supabase/migrations/` are the only way the schema changes. Test them locally (`supabase db reset`, `supabase test db`) before `supabase db push` to Cloud. No editing the production schema in the dashboard.
+2. Types are generated with `supabase gen types typescript` from the migrated schema and committed.
+3. Frontend env vars are only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, separate per environment. `.env*` files are git-ignored except `.env.example` (placeholders only).
+4. The service-role key and database password never appear in the frontend, in the repo, or in Vercel's frontend env vars. The CLI uses `supabase login` and `supabase link`; CI secrets (if added later) live in the CI secret store.
+5. Owner account provisioning and the sign-up-disabled setting are configured in the Cloud dashboard (see section 3); local `supabase/config.toml` mirrors the sign-up-disabled setting so tests match production.
+
+## 9. Design system
+
+Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panels, solid surfaces for prices, stock, tables and inputs. Fonts Nunito and Commissioner (self-hosted via fontsource, no CDN). Tokens map onto the shadcn CSS variables in `src/index.css` for light and dark modes. Mobile has 44px touch targets and a bottom nav. Tablet adds a rail and a persistent cart panel.
+
+## 10. Design decisions
+
+| Decision | Reason | Alternative | Trade-off |
+|---|---|---|---|
+| Writes only through RPCs | Atomicity, server authority | Edge Functions | Rules live in SQL, so tests must live there too |
+| Light layering, no repository interfaces | KISS, no planned backend swap | Ports and adapters | Less swappable, but infrastructure imports are lint-confined |
+| Supabase Auth per seller, `owner`/`seller` roles | Real identity and audit | PIN picker | One login per person |
+| UI-only pending QR | No reservations, no cleanup | Pending order rows | A paid customer can hit a late failure (mitigated above) |
+| Integer satang | Exact, no JS float drift | `numeric(12,2)` | Needs a format helper |
+| Dashboard provisioning, no invite UI | No service-role key in any app | Edge Function | Manual owner steps |
+| Last-editor audit only | YAGNI | Audit log table | No field-level history |
+| Last-write-wins edits | Rare at a booth | `updated_at` optimistic lock | Silent overwrite possible |
+
+## 11. Roadmap
+
+| M | Scope | Done when |
+|---|---|---|
+| M0 | Scaffold, strict TS, lint boundaries, Tailwind + shadcn, tokens, theme toggle, CI, money helper + tests | `npm run check` passes, empty app themed |
+| M1 | Schema, constraints, RLS, grants, triggers, helpers, seed, generated types (migrations tested locally, then pushed to Cloud) | pgTAP proves RLS and grants |
+| M2 | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected |
+| M3 | Products, variants, categories, `create_product`, `adjust_stock`, movements | Audit fields correct |
+| M4 | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
+| M5 | `preview_checkout`, `checkout`, cash and QR flow, owner settings (QR) | Concurrency, idempotency, rollback tests pass |
+| M6 | Orders list with seller filter, detail, `cancel_order` | Double cancel restores once |
+| M7 | Realtime sync | Two devices stay in sync |
+| M8 | Dashboard, PWA, accessibility and responsive review | Phase 6 review closed |
+
+## 12. Automated tests
+
+Run order: `npm run db:reset`, `npm run db:test`, `npm run db:test:concurrency` (local stack only; the concurrency script refuses non-local URLs).
+
+- **pgTAP, `supabase/tests/database/`** (124 assertions): `01_pos.test.sql` covers the core flows. `02_rpcs_security.test.sql` covers the structural security checks (function EXECUTE matrix, `search_path` on every SECURITY DEFINER function, RLS on every table, no anon/delete/stock/role grants, realtime publication, private bucket), `adjust_stock` add/set/remove and guards, `create_product` (multi-variant, atomicity, `DUPLICATE_SKU`, `VALIDATION`), the QR checkout flow (no order before confirmation, atomic success, no partial records on failure, replay), `dashboard_summary` around Bangkok midnight under different session time zones, owner-only QR settings and storage, and every RPC against an inactive seller and an inactive owner.
+- **Concurrency, `supabase/tests/concurrency/checkout-race.mjs`** (6 tests, real separate connections): last unit contested by two sellers (50 rounds), deterministic lock-wait proof, 10 sellers on stock 3, same `client_request_id` sent twice at once, opposite line order (deadlock check), global invariants. Negative control: with the `FOR UPDATE` removed the tests fail.
+- **Vitest (pure domain):** money format and parse, cart math, checkout state machine, error-code mapping, query client has no auto-resuming mutations, cart rehydration flags.
+- **Later:** a few hook and component tests, and one Playwright checkout flow.
+
+Payment data lives on `orders` (`payment_method`, `cash_received_satang`, `change_given_satang`, constrained per method). There is no separate payments table: one payment per order, nothing to join (YAGNI). Add one only if split or partial payments appear.

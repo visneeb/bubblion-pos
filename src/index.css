@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/nunito";
+@import "@fontsource-variable/commissioner";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Lavender Dream tokens (docs/DESIGN.md) mapped onto shadcn variable names. */
+:root {
+  --radius: 0.75rem; /* DEFAULT 12px; sm/md/lg/xl derive from it below */
+  --background: #fdf7fe;
+  --foreground: #34313a;
+  --card: #ffffff; /* surface-container-lowest: solid so prices stay legible */
+  --card-foreground: #34313a;
+  --popover: #ffffff;
+  --popover-foreground: #34313a;
+  --primary: #645789;
+  --primary-foreground: #fdf7ff;
+  --secondary: #e8def8;
+  --secondary-foreground: #554f63;
+  --muted: #f2ecf5;
+  --muted-foreground: #615d68;
+  --accent: #ece6f0;
+  --accent-foreground: #34313a;
+  --tertiary: #9d3d65;
+  --tertiary-foreground: #fff7f7;
+  --tertiary-container: #fc8ab5;
+  --destructive: #b81c44;
+  --destructive-foreground: #fff7f7;
+  --success: #1b7a4e;
+  --success-foreground: #ffffff;
+  --success-container: #d8f5e5;
+  --warning: #9a5b00;
+  --warning-foreground: #ffffff;
+  --warning-container: #fff0d6;
+  --border: #b5b0bb;
+  --input: #b5b0bb;
+  --ring: #645789;
+  --glass: rgb(253 247 254 / 0.72);
+  --shadow-ambient: 0 8px 24px -8px rgb(100 87 137 / 0.28);
+}
+
+.dark {
+  --background: #0f0d12;
+  --foreground: #eae3ef;
+  --card: #1b191f;
+  --card-foreground: #eae3ef;
+  --popover: #211e26;
+  --popover-foreground: #eae3ef;
+  --primary: #cdc0ec;
+  --primary-foreground: #443b5f;
+  --secondary: #3e384c;
+  --secondary-foreground: #c4bbd4;
+  --muted: #1b191f;
+  --muted-foreground: #aea9b4;
+  --accent: #27242d;
+  --accent-foreground: #eae3ef;
+  --tertiary: #ff9fc1;
+  --tertiary-foreground: #6b153e;
+  --tertiary-container: #fc8ab5;
+  --destructive: #ff6e84;
+  --destructive-foreground: #490013;
+  --border: #4a4650;
+  --input: #4a4650;
+  --ring: #cdc0ec;
+  --glass: rgb(15 13 18 / 0.7);
+  --shadow-ambient: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --font-sans: "Commissioner Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Nunito Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Commissioner Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-tertiary: var(--tertiary);
+  --color-tertiary-foreground: var(--tertiary-foreground);
+  --color-tertiary-container: var(--tertiary-container);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-container: var(--success-container);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-container: var(--warning-container);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --shadow-ambient: var(--shadow-ambient);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1, h2, h3, h4 {
+    @apply font-heading;
+  }
+  /* Prices and counts must align in columns. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Glass is for navigation and floating panels only; prices and inputs stay solid. */
+@utility glass {
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

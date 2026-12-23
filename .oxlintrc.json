@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "typescript/no-explicit-any": "error"
+  },
+  "overrides": [
+    {
+      // Only api/ files and shared/lib/supabase.ts may touch the Supabase SDK,
+      // so swapping or mocking infrastructure stays a local change.
+      "files": ["src/**/*.{ts,tsx}"],
+      "excludeFiles": ["src/features/*/api/**", "src/shared/lib/supabase.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "paths": [{ "name": "@supabase/supabase-js", "message": "Import Supabase only from a feature's api/ folder." }] }
+        ]
+      }
+    },
+    {
+      // Domain code is pure: no React, no Supabase, no other layers.
+      "files": ["src/features/*/domain/**", "src/shared/lib/money.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["react", "react-dom", "@supabase/*", "@tanstack/*", "zustand"], "message": "Domain code must stay framework-free." }] }
+        ]
+      }
+    }
+  ]
+}
