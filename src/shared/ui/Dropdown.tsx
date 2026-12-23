@@ -9,6 +9,7 @@ import {
 } from "react";
 import { cn } from "@/shared/lib/utils";
 import { buttonStyles } from "./buttonStyles";
+import { menuItem, menuPanel } from "./menuStyles";
 
 export type DropdownItem = {
   label: string;
@@ -18,7 +19,7 @@ export type DropdownItem = {
   destructive?: boolean;
 };
 
-// Action menu (button + list of actions). For choosing a value use the native Select.
+// Action menu (button + list of actions). For choosing a value use Select.
 // Closes on Escape (focus returns to the trigger), outside click, or after an item is chosen.
 export function Dropdown({
   label,
@@ -92,7 +93,8 @@ export function Dropdown({
           role="menu"
           aria-label={ariaLabel ?? label}
           className={cn(
-            "shadow-ambient absolute z-30 mt-2 min-w-48 rounded-lg border border-border/40 bg-popover p-1 text-popover-foreground",
+            menuPanel,
+            "absolute mt-2 min-w-48",
             align === "end" ? "right-0" : "left-0",
           )}
         >
@@ -108,7 +110,8 @@ export function Dropdown({
                   item.onSelect()
                 )}
                 className={cn(
-                  "flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm font-medium hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40",
+                  menuItem,
+                  "font-medium",
                   item.destructive && "text-destructive",
                 )}
               >
