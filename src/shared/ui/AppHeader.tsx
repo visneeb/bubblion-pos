@@ -1,4 +1,4 @@
-import { BookOpen, Wifi, WifiOff } from "lucide-react";
+import { Wifi, WifiOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useOnline } from "@/shared/hooks/useOnline";
 import { cn } from "@/shared/lib/utils";
@@ -9,12 +9,14 @@ import { ThemeToggle } from "./ThemeToggle";
 export function AppHeader({ children }: { children?: ReactNode }) {
   const online = useOnline();
   return (
-    <header className="glass shadow-ambient mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+    <header className="glass shadow-ambient mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
       <div className="flex items-center gap-3">
-        <div className="grid size-11 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground shadow-ambient">
-          <BookOpen className="size-6" aria-hidden />
-        </div>
-        <h1 className="text-lg font-bold">Comic Square POS</h1>
+        <img
+          src="/logo.png"
+          alt=""
+          className="size-11 shrink-0 rounded-md object-contain"
+        />
+        <h1 className="text-lg font-bold">Bubblion POS</h1>
       </div>
       <div className="flex items-center gap-2">
         <span

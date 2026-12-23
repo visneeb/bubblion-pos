@@ -1,6 +1,28 @@
-import { AuthGate } from '@/features/auth/AuthGate'
-import { SignedInHome } from './SignedInHome'
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { AuthGate } from "@/features/auth/AuthGate";
+import { CategoriesPage } from "@/features/categories";
+import { ProductFormPage, StockPage } from "@/features/products";
+import { AppShell } from "./AppShell";
+import { SignedInHome } from "./SignedInHome";
 
+// The router sits outside AuthGate: nothing below it renders without an active session.
 export default function App() {
-  return <AuthGate>{(profile) => <SignedInHome profile={profile} />}</AuthGate>
+  return (
+    <BrowserRouter>
+      <AuthGate>
+        {(profile) => (
+          <Routes>
+            <Route element={<AppShell profile={profile} />}>
+              <Route index element={<SignedInHome profile={profile} />} />
+              <Route path="stock" element={<StockPage />} />
+              <Route path="stock/new" element={<ProductFormPage />} />
+              <Route path="stock/categories" element={<CategoriesPage />} />
+              <Route path="stock/:productId" element={<ProductFormPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        )}
+      </AuthGate>
+    </BrowserRouter>
+  );
 }

@@ -1,6 +1,6 @@
 # Comic Square POS: Architecture (v3, approved)
 
-Status: approved design, M0 and M1 complete and hardened (124 pgTAP assertions + 6 concurrency tests pass locally, nothing pushed to Cloud), M2 (auth + sign-in UI) built, verified locally only. Update this file whenever a decision changes.
+Status: approved design, M0 and M1 complete and hardened (196 pgTAP assertions + 13 concurrency tests pass locally, nothing pushed to Cloud), M2 (auth + sign-in UI) closed locally (final review passed; Cloud signup gate still unverified), M3 (products + inventory) built and verified locally (see section 11 and docs/M3-PLAN.md). Update this file whenever a decision changes.
 Visual design: see [DESIGN.md](DESIGN.md) (Lavender Dream), the main design reference.
 
 ## 1. Scope and business rules
@@ -107,7 +107,8 @@ All ids are `uuid`. Money columns are `bigint` with `CHECK (>= 0)` and a `_satan
 
 - `anon`: no grants on anything.
 - Helpers (`SECURITY DEFINER`, `STABLE`, `search_path=''`): `is_active_seller()` and `is_owner()` (active and role = owner).
-- **categories, products, product_variants:** SELECT, INSERT, UPDATE for `is_active_seller()`. No DELETE. On variants, the column grant for UPDATE excludes `stock`, and INSERT sets stock to 0. Initial stock goes through `create_product`.
+- **categories, products, product_variants:** SELECT for `is_active_seller()`. No DELETE. Categories: INSERT/UPDATE of `name`, `is_active`. Products: UPDATE of `category_id`, `name`, `description` only; **no direct INSERT** (table and column privileges both revoked) and no direct `is_active` write. Variants: INSERT of `product_id`, `name`, `sku`, `price_satang` (stock starts at 0, new variants are active), UPDATE of `name`, `sku`, `price_satang`; **`is_active` and `stock` are not writable**. Stock goes through `adjust_stock` / `create_product`, activation through `set_variant_active` / `set_product_active`.
+- **Catalog integrity (M3 migration `20260101000200`):** unique indexes on `upper(btrim(sku))` and `lower(btrim(name))` (categories); trigger `category_active` rejects putting a product into an inactive category (`CATEGORY_INACTIVE`) only when the category is set or changed, so existing products keep theirs; invariant *an active product has at least one active variant*, enforced by the two `set_*_active` RPCs which lock the parent product row first.
 - **orders, order_items, stock_movements:** SELECT for `is_active_seller()`. No INSERT, UPDATE or DELETE grants. Only RPCs write.
 - **profiles:** SELECT of all rows for `is_active_seller()` (historic sellers must resolve to names). UPDATE grant only on `display_name`, with a policy `id = auth.uid()`.
 - **settings:** SELECT for `is_active_seller()`. INSERT, UPDATE, DELETE only `WITH CHECK (is_owner())`.
@@ -146,7 +147,9 @@ All RPCs: first check `is_active_seller()`, take the actor from `auth.uid()`, ra
 
 **`adjust_stock(variant_id, mode, quantity, reason)`:** reason required. Lock the row. Add `+q`, Remove `-q`, Set `=q`. Reject a negative result. Insert a movement with the signed `delta`, `stock_before`, `stock_after`, `performed_by`.
 
-**`create_product(product, variants[])`:** atomic. Requires at least one variant. Initial stock is written as `initial` movements with a reason.
+**`create_product(product, variants[])`:** atomic. Requires at least one variant and at least one active variant (optional per-variant `is_active`; otherwise `VALIDATION`, nothing written). The only way to create a product. Initial stock is written as `initial` movements with a reason.
+
+**`set_variant_active(variant_id, active)` / `set_product_active(product_id, active)`:** lock the product row, then change the flag. Deactivating the last active variant of an active product raises `LAST_ACTIVE_VARIANT`; activating a product with no active variant raises `NO_ACTIVE_VARIANT`. Deactivating a product is always allowed. Codes: `FORBIDDEN`, `VALIDATION`, `NOT_FOUND`.
 
 **`dashboard_summary(from, to, seller_id?)`:** store-wide revenue, order count, units sold. Cancelled orders are counted separately and excluded from revenue. Includes a per-seller breakdown and low-stock list. Day boundaries use `Asia/Bangkok`.
 
@@ -200,12 +203,12 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 | M0 | Scaffold, strict TS, lint boundaries, Tailwind + shadcn, tokens, theme toggle, CI, money helper + tests | `npm run check` passes, empty app themed |
 | M1 | Schema, constraints, RLS, grants, triggers, helpers, seed, generated types (migrations tested locally, then pushed to Cloud) | pgTAP proves RLS and grants |
 | M1b | Staging gate: separate Cloud Staging project, signup probe, migrations, RLS/RPC/Realtime checks, smoke tests S1–S8, Cloud concurrency script (anon key + two users), CI job for `db reset` + pgTAP + concurrency (see `docs/STAGING-DEPLOYMENT.md`) | Evidence log filled; gate to any Production push. Frontend M2+ can proceed against local meanwhile |
-| M2 | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected. **Done locally**: email/password sign-in (`features/auth`), persisted session, `AuthGate` (inactive = no profile row = "Account not active"), Switch seller = local sign-out + query cache clear. `npm run verify:signup` passes locally. **Cloud signup gate unverified** (see SECURITY-REVIEW M2 section). Frontend env is `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`; the build aborts if either is missing. Register UI is a placeholder until M3/M4 |
-| M3 | Products, variants, categories, `create_product`, `adjust_stock`, movements | Audit fields correct |
+| M2 (**closed locally 2026-12-23**) | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected. **Done locally**: email/password sign-in (`features/auth`), persisted session, `AuthGate` (inactive = no profile row = "Account not active"), Switch seller = local sign-out + query cache clear. `npm run verify:signup` passes locally. **Cloud signup gate unverified** (see SECURITY-REVIEW M2 section). Frontend env is `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`; the build aborts if either is missing. Register UI is a placeholder until M3/M4 |
+| M3 (**built and verified locally 2026-12-23**) | Products, variants, categories, `create_product`, `adjust_stock`, movements, `set_*_active`, case-insensitive uniqueness, react-router shell | Audit fields correct. **Done locally**: `/stock` list with search, category and stock filters; add/edit product (simple and multi-variant, per-variant saves); categories; Adjust and History dialogs with URL state (`?adjust=`, `?history=`); latest-50 history. Not on Cloud. Details and test evidence: `docs/M3-PLAN.md` |
 | M4 | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
 | M5 | `preview_checkout`, `checkout`, cash and QR flow, owner settings (QR) | Concurrency, idempotency, rollback tests pass |
 | M6 | Orders list with seller filter, detail, `cancel_order` | Double cancel restores once |
-| M7 | Realtime sync | Two devices stay in sync |
+| M7 | Realtime sync. **Prerequisite: change `dashboard_summary` low-stock threshold from 5 to 3 (app-wide threshold is 3)** | Two devices stay in sync |
 | M8 | Dashboard, PWA, accessibility and responsive review | Phase 6 review closed |
 
 ## 12. Automated tests
@@ -214,9 +217,10 @@ Related: `docs/SECURITY-REVIEW.md` (locking strategy, findings, unresolved risks
 
 Run order: `npm run db:reset`, `npm run db:test`, `npm run db:test:concurrency` (local stack only; the concurrency script refuses non-local URLs).
 
-- **pgTAP, `supabase/tests/database/`** (124 assertions): `01_pos.test.sql` covers the core flows. `02_rpcs_security.test.sql` covers the structural security checks (function EXECUTE matrix, `search_path` on every SECURITY DEFINER function, RLS on every table, no anon/delete/stock/role grants, realtime publication, private bucket), `adjust_stock` add/set/remove and guards, `create_product` (multi-variant, atomicity, `DUPLICATE_SKU`, `VALIDATION`), the QR checkout flow (no order before confirmation, atomic success, no partial records on failure, replay), `dashboard_summary` around Bangkok midnight under different session time zones, owner-only QR settings and storage, and every RPC against an inactive seller and an inactive owner.
+- **pgTAP, `supabase/tests/database/`** (196 assertions; `03_catalog.test.sql` adds 72 for M3: case-insensitive uniqueness, product INSERT privilege on both paths, `is_active` grants, inactive category, last-active-variant, `create_product` invariants, direct update permissions, inactive seller): `01_pos.test.sql` covers the core flows. `02_rpcs_security.test.sql` covers the structural security checks (function EXECUTE matrix, `search_path` on every SECURITY DEFINER function, RLS on every table, no anon/delete/stock/role grants, realtime publication, private bucket), `adjust_stock` add/set/remove and guards, `create_product` (multi-variant, atomicity, `DUPLICATE_SKU`, `VALIDATION`), the QR checkout flow (no order before confirmation, atomic success, no partial records on failure, replay), `dashboard_summary` around Bangkok midnight under different session time zones, owner-only QR settings and storage, and every RPC against an inactive seller and an inactive owner.
+- **Concurrency, `catalog-race.mjs`** (7 tests): two sessions deactivating two variants (50 rounds), product-lock wait proof, product activation vs variant deactivation (50 rounds), case-variant SKUs created at once (30 rounds), 10 sessions removing stock, category deactivation vs `create_product`, global invariants. Negative control: without the product lock the first test fails.
 - **Concurrency, `supabase/tests/concurrency/checkout-race.mjs`** (6 tests, real separate connections): last unit contested by two sellers (50 rounds), deterministic lock-wait proof, 10 sellers on stock 3, same `client_request_id` sent twice at once, opposite line order (deadlock check), global invariants. Negative control: with the `FOR UPDATE` removed the tests fail.
-- **Vitest (pure domain):** money format and parse, cart math, checkout state machine, error-code mapping, query client has no auto-resuming mutations, cart rehydration flags.
+- **Vitest (pure domain), 77 tests:** money format/parse, cart math, checkout state machine, error-code mapping (sign-in and catalog), query client has no auto-resuming mutations, StockBadge, product summary / filters / category options, variant and product form parsing, create-product payload, stock adjustment rules, movement labels.
 - **Later:** a few hook and component tests, and one Playwright checkout flow.
 
 Payment data lives on `orders` (`payment_method`, `cash_received_satang`, `change_given_satang`, constrained per method). There is no separate payments table: one payment per order, nothing to join (YAGNI). Add one only if split or partial payments appear.

@@ -77,7 +77,7 @@ Expected: HTTP 422, `signup_disabled`. If it returns 200, **stop**, fix §C, the
 Local note (learned in this review): editing `config.jsonc` has no effect on a running local stack. Run `supabase stop && supabase start`, then re-probe. Local probe result after restart: 422 `signup_disabled`.
 
 ### E. Migrations
-- [ ] `npx supabase db push --dry-run` and read the list: exactly `20260101000000_schema_rls.sql` and `20260101000100_rpcs.sql`.
+- [ ] `npx supabase db push --dry-run` and read the list: exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql` and `20260101000200_catalog_integrity.sql`.
 - [ ] `npx supabase db push`
 - [ ] `seed.sql` is **not** pushed and must not be run on Cloud (it holds local sample data).
 - [ ] Verify in SQL Editor: all public tables have RLS on (`select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind='r';`), bucket `store-assets` exists and is private, `select * from pg_publication_tables where pubname='supabase_realtime';` lists only `categories`, `products`, `product_variants`.
@@ -121,7 +121,7 @@ Local note (learned in this review): editing `config.jsonc` has no effect on a r
 ```bash
 npx --no-install supabase start
 npx --no-install supabase db reset      # migrations + seed.sql
-npx --no-install supabase test db       # pgTAP (124 assertions)
+npx --no-install supabase test db       # pgTAP (196 assertions; run db reset first, the tests expect a clean seed)
 npm run db:test:concurrency             # two+ real connections (local URLs only)
 npm run check                           # lint, typecheck, vitest, build
 npm run verify:signup                   # signup + anonymous probe; reads .env.local ONLY (local stack)
@@ -129,6 +129,15 @@ npm run verify:signup                   # signup + anonymous probe; reads .env.l
 
 `.env.local` (gitignored) holds the local `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` and overrides `.env` in Vite dev. `verify:signup` POSTs a real signup request: run it only against a project you intend to probe. If it ever reports signup open, it may have created a user; delete that user in the Dashboard.
 
-**Build guard.** `npm run build` (and Vercel) abort with `Build aborted: missing or invalid env var(s): <NAMES>` when `VITE_SUPABASE_URL` or `VITE_SUPABASE_PUBLISHABLE_KEY` is absent or invalid. Messages list variable names only. `.env.local` overrides `.env`, so a local build embeds the local stack; never deploy a locally built `dist/`.
+**Troubleshooting: Vitest says "no tests" / `Cannot read properties of undefined (reading 'config')` for every file.** Your shell's cwd has a lower-case drive letter (`d:\\...`). Run `cd D:/path/to/POS` (any explicit cd) and re-run. Seen in VS Code terminals and the Claude Code shell.
 
-**Local Owner for UI testing.** Create the user with the local admin API (local service key from `supabase status`, shell only), then promote with `docker exec supabase_db_POS psql -U postgres -c "update public.profiles set role='owner' where id=(select id from auth.users where email='<email>')"` (same as §1 step 3). Local test accounts: `m2-owner@`, `m2-seller@`, `m2-inactive@example.com`.
+**Build guard. `npm run build` (and Vercel) abort with `Build aborted: missing or invalid env var(s): <NAMES>` when `VITE_SUPABASE_URL` or `VITE_SUPABASE_PUBLISHABLE_KEY` is absent or invalid. Messages list variable names only. `.env.local` overrides `.env`, so a local build embeds the local stack; never deploy a locally built `dist/`.
+
+**Local Owner for UI testing.** Create the user with the local admin API (local service key from `supabase status`, shell only), then promote with `docker exec supabase_db_POS psql -U postgres -c "update public.profiles set role='owner' where id=(select id from auth.users where email='<email>')"` (same as §1 step 3). Local test accounts: `m2-owner@`, `m2-seller@`, `m2-inactive@example.com`; M3 browser tests used `m3-owner@`, `m3-seller@`, `m3-seller2@`, `m3-inactive@example.com` (password `Passw0rd!test`, local only, recreated after every `db reset`).
+
+**Pre-flight before pushing `20260101000200` to a database that has data** (each must return no rows, otherwise the unique indexes fail):
+```sql
+select upper(btrim(sku)) from public.product_variants group by 1 having count(*) > 1;
+select lower(btrim(name)) from public.categories group by 1 having count(*) > 1;
+select id from public.products p where is_active and not exists (select 1 from public.product_variants v where v.product_id = p.id and v.is_active);
+```

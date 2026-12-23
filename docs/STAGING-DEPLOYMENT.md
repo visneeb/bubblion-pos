@@ -41,9 +41,9 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 
 ### A4. Migration deployment
 - [ ] `npx supabase link --project-ref <staging-ref>`
-- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql` and `20260101000100_rpcs.sql`, nothing else.
+- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql` and `20260101000200_catalog_integrity.sql`, nothing else.
 - [ ] `npx supabase db push`
-- [ ] `npx supabase migration list` shows both applied, local = remote.
+- [ ] `npx supabase migration list` shows all three applied, local = remote.
 - [ ] Confirm `seed.sql` was not applied: `select count(*) from public.products;` = 0 (read-only SQL Editor query).
 - [ ] Types: `npx supabase gen types typescript --linked` has no diff against the committed types file (once the file exists).
 
