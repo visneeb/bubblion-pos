@@ -76,3 +76,15 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 - **R14 Partial add-variant.** Adding a variant with starting stock is two calls (insert, then `adjust_stock`). If the second fails the variant exists at stock 0; the UI says so and the seller uses Adjust.
 - **R15 Last-write-wins** on product/variant edits (no optimistic lock), as already documented in ARCHITECTURE section 10.
 - **Low-stock threshold:** the app uses 3. `dashboard_summary.low_stock` still uses 5. Must be changed to 3 before M7 (tracked in the M7 roadmap row).
+
+## M3b plan review (2026-12-23, planning only, nothing implemented)
+
+Applies once the product-images migration exists. Existing decisions above stay in force; `store-assets` is unchanged.
+
+- **New bucket `product-images`:** public read, writes by active sellers only, 1 MiB, webp/jpeg. Insert and delete are restricted to `products/<existing id>/` and `variants/<existing id>/` paths. **No UPDATE policy**, objects are immutable (new UUID per upload). Delete is refused by policy while a product or variant row references the path. Anonymous users can read a known URL but cannot list, upload or delete.
+- **R16 Public product photos.** Anyone with an exact URL can view a photo. Names are random UUIDs and listing is blocked. Accepted because photos are merchandise images; nothing sensitive may be stored in this bucket. Reversible to a private bucket with signed URLs.
+- **R17 Image dimensions are validated only in the browser.** A signed-in seller using the Storage API directly can store a 1 MiB image of any dimensions (the size and MIME limits still apply, and they are enforced by the Storage API, as in R4). Server-side dimension validation (Edge Function) is deferred. Accepted for the MVP.
+- **R18 Orphaned objects.** Failed steps, a failed old-file delete, or a tab closed mid-upload can leave unreferenced objects. They never break references (the row is changed first). There is no automatic cleanup job; a manual report and cleanup procedure is in `OPERATIONS.md`.
+- **R19 Upload cancellation race.** A late upload response must not attach an image after the user cancelled. Mitigation by design: cancellation token, commit point at "Saving", delete-on-late-completion; to be proven by the planned race and concurrency tests. Not yet tested.
+- **Least privilege:** UPDATE on one new column per table, INSERT/DELETE on one bucket under path rules. No service-role key, no client-submitted actor. Concurrent replacement uses compare-and-set on `image_path`.
+- **Status:** none of the above is implemented or tested yet.

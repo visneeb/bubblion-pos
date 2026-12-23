@@ -53,6 +53,20 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 - [ ] Upload a 3 MiB file and a `.gif` as owner via the Storage API/Dashboard: both rejected (R4: limits are enforced by the Storage API, so test through it, not SQL).
 - [ ] Anon request to `/storage/v1/object/public/store-assets/<any>` returns 400/404, not a file.
 
+### A5b. Storage: `product-images` bucket (only once M3b is built and its migration exists)
+Separate from A5. Do **not** change the A5 checks: `store-assets` stays private and anonymous access to it must keep returning 400/404.
+- [ ] Bucket `product-images` exists, **public = true**, limit 1 MiB, MIME `image/webp` and `image/jpeg` (verify in Dashboard; limits are enforced by the Storage API, test through it).
+- [ ] Storage → Policies for `product-images`: INSERT and DELETE for active sellers with path rules; SELECT for active sellers; **no UPDATE policy**.
+- [ ] Seller uploads a valid image to `products/<existing product id>/<uuid>.webp`: succeeds.
+- [ ] Seller upload to a wrong folder, an unknown product id, a wrong extension, or another bucket: rejected.
+- [ ] Seller uploads a 2 MiB file and an `image/gif`: both rejected. Seller overwrite of an existing object: rejected.
+- [ ] **Public read vs listing:** anonymous `GET /storage/v1/object/public/product-images/<known path>` returns the file (200); anonymous list (`POST /storage/v1/object/list/product-images`) returns nothing or is rejected.
+- [ ] Anonymous upload and anonymous delete: rejected.
+- [ ] Seller delete of an object referenced by a product or variant: rejected; delete of an unreferenced object: allowed.
+- [ ] Inactive seller upload and delete: rejected.
+- [ ] Test objects created here are deleted afterwards through the Storage API (unreferenced ones only).
+- [ ] Note for A4: it expects three migrations today. When M3b is built the expected list becomes four (adds `20260101000300_product_images.sql`); update A4 at that time.
+
 ### A6. RLS, grants and function permissions (read-only SQL in SQL Editor)
 Run the same assertions as the local pgTAP structural checks. Paste the results in the log.
 - [ ] RLS on for every public table:

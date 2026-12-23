@@ -141,3 +141,29 @@ select upper(btrim(sku)) from public.product_variants group by 1 having count(*)
 select lower(btrim(name)) from public.categories group by 1 having count(*) > 1;
 select id from public.products p where is_active and not exists (select 1 from public.product_variants v where v.product_id = p.id and v.is_active);
 ```
+
+---
+
+## 4. Product image orphans (M3b; manual, owner-run, once M3b is built)
+
+Unreferenced objects in the `product-images` bucket can appear after a failed step or a tab closed mid-upload. They are harmless and small. There is **no automatic cleanup job**. The report is read-only. The query below is a draft: it has not been executed yet and must be verified against the local database when M3b is built.
+
+```sql
+-- Objects older than 24 hours that no product or variant references
+select o.name, o.created_at, (o.metadata->>'size')::bigint as bytes
+from storage.objects o
+where o.bucket_id = 'product-images'
+  and o.created_at < now() - interval '1 day'
+  and not exists (select 1 from public.products p where p.image_path = o.name)
+  and not exists (select 1 from public.product_variants v where v.image_path = o.name)
+order by o.created_at;
+```
+
+Safe manual cleanup:
+1. Run the report on local, then Staging, and only then Production, read-only each time. Save the output.
+2. Keep the 24-hour margin so an upload in progress is never listed.
+3. Review the list by eye. Every row must be an object you can explain as orphaned.
+4. Delete **individual objects by exact path** through the Dashboard or the Storage API, not with SQL on `storage.objects` (that would leave the stored file behind). The database delete policy refuses any object that is still referenced, which is a second safety net.
+5. Re-run the report right before deleting and after, and record both counts.
+6. **Never empty the bucket and never delete by folder prefix** such as `products/<id>/`: the live image of that product is in the same folder as its orphans.
+7. Take Production steps only with explicit approval; do not run any of this against Production as a test.

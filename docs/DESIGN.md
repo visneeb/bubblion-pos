@@ -197,3 +197,16 @@ Account menu: the signed-in seller card moved out of Home into an **Account** it
 
 GSAP (`gsap` + `@gsap/react`) drives meaningful motion only: nav icon crossfade with a pop on the filled icon (`NavBar.tsx`), enter animations for Select, Dropdown, Account menu and Dialog, a short fade per route (`AppShell.tsx`) and a rise-in for product cards. They share `src/shared/hooks/useEnter.ts` (0.22s, `power2.out`, `clearProps` so no inline styles stay). Enter only: exit animations would need delayed unmounting. Reduced motion skips them. Hover, focus and colour changes, chevron flips and the nav tab colour stay on CSS transitions on purpose.
 
+## Product and variant images: ImageField (M3b, approved, not built)
+
+Behaviour is specified in `PRODUCT-IMAGES-PLAN.md`; this section is the visual and interaction contract, in the existing Lavender Dream style (rounded surfaces, glass cards, pill buttons, 44 to 48px targets).
+
+- **Preview box:** square, `rounded-lg`, `object-cover`, fixed size so cards never jump. Product photo is larger on the edit/create form; variant photos are small thumbnails inside each variant row.
+- **Placeholder:** a neutral tinted tile with an image icon, the same size as a photo, shown when neither the variant nor the product has an image or when the file fails to load. Cards stay the same size with or without photos.
+- **Choose / select:** choosing a file shows only a **local preview**; nothing is uploaded. Buttons: Choose (or Replace), **Save photo**, **Cancel**, Remove. Cancel and leaving the page discard the preview and send nothing.
+- **Upload states** (text plus spinner, no percentage bar): *Preparing*, *Uploading*, *Saving*. Cancel is available while Preparing and Uploading and disabled while Saving. Done returns to the saved state.
+- **Errors:** inline text under the field in `destructive` colour with a **Retry** button; the chosen file is kept so retry needs no re-pick. Messages are plain ("This file is not a valid image", "Photo is too large", "This image was changed by someone else. Reload and try again.").
+- **Replace / Remove:** both are explicit buttons on the saved state. Removing a product photo does not change variant photos; variants without their own photo then show the placeholder.
+- **Offline:** all controls disabled with the existing offline notice; no queue.
+- **Fallback display:** a variant shows its own photo, else the product photo, else the placeholder. Decided by one domain function, never by components.
+- **Motion:** the existing GSAP enter animation is reused; no new motion.

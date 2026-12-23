@@ -1,6 +1,6 @@
 # Comic Square POS: Architecture (v3, approved)
 
-Status: approved design, M0 and M1 complete and hardened (196 pgTAP assertions + 13 concurrency tests pass locally, nothing pushed to Cloud), M2 (auth + sign-in UI) closed locally (final review passed; Cloud signup gate still unverified), M3 (products + inventory) built and verified locally (see section 11 and docs/M3-PLAN.md). Update this file whenever a decision changes.
+Status: approved design, M0 and M1 complete and hardened (196 pgTAP assertions + 13 concurrency tests pass locally, nothing pushed to Cloud), M2 (auth + sign-in UI) closed locally (final review passed; Cloud signup gate still unverified), M3 (products + inventory) built and verified locally (see section 11 and docs/M3-PLAN.md). M3b (product and variant images) is approved and planned, not built (see docs/PRODUCT-IMAGES-PLAN.md). Update this file whenever a decision changes.
 Visual design: see [DESIGN.md](DESIGN.md) (Lavender Dream), the main design reference.
 
 ## 1. Scope and business rules
@@ -89,8 +89,8 @@ All ids are `uuid`. Money columns are `bigint` with `CHECK (>= 0)` and a `_satan
 |---|---|
 | profiles | `id` (FK auth.users), `display_name`, `role` (`owner`/`seller`), `is_active`, `created_at` |
 | categories | `id`, `name` unique, `is_active`, audit cols |
-| products | `id`, `category_id`, `name`, `description`, `is_active`, audit cols |
-| product_variants | `id`, `product_id`, `name`, `sku` unique, `price_satang`, `stock` (`CHECK >= 0`), `is_active`, audit cols |
+| products | `id`, `category_id`, `name`, `description`, `is_active`, audit cols; **M3b (planned): `image_path` nullable** |
+| product_variants | `id`, `product_id`, `name`, `sku` unique, `price_satang`, `stock` (`CHECK >= 0`), `is_active`, audit cols; **M3b (planned): `image_path` nullable** |
 | orders | `id`, `order_no`, `seller_id`, `client_request_id` unique, `status` (`completed`/`cancelled`), `payment_method` (`cash`/`promptpay_qr`), `subtotal_satang`, `total_satang`, `cash_received_satang`, `change_given_satang`, `cancel_reason`, `cancelled_by`, `cancelled_at`, `created_at` |
 | order_items | `id`, `order_id`, `variant_id`, `product_name`, `variant_name`, `sku`, `unit_price_satang`, `quantity` (`> 0`), `line_total_satang` |
 | stock_movements | `id`, `variant_id`, `type`, `delta`, `stock_before`, `stock_after`, `order_item_id`, `reason`, `performed_by`, `created_at` |
@@ -112,8 +112,18 @@ All ids are `uuid`. Money columns are `bigint` with `CHECK (>= 0)` and a `_satan
 - **orders, order_items, stock_movements:** SELECT for `is_active_seller()`. No INSERT, UPDATE or DELETE grants. Only RPCs write.
 - **profiles:** SELECT of all rows for `is_active_seller()` (historic sellers must resolve to names). UPDATE grant only on `display_name`, with a policy `id = auth.uid()`.
 - **settings:** SELECT for `is_active_seller()`. INSERT, UPDATE, DELETE only `WITH CHECK (is_owner())`.
-- **Storage bucket for the QR image:** read for active sellers, write for the owner only (same helper).
+- **Storage bucket for the QR image (`store-assets`):** private; read for active sellers, write for the owner only (same helper). Unchanged by M3b.
 - Realtime publications cover products, product_variants and categories. Realtime respects RLS.
+
+### Product and variant images (M3b, approved, not built)
+
+Details and the implementation checklist: [PRODUCT-IMAGES-PLAN.md](PRODUCT-IMAGES-PLAN.md).
+
+- **Bucket `product-images`** (separate from `store-assets`): **public read**, 1 MiB limit, MIME `image/webp` and `image/jpeg`. Only active authenticated sellers can INSERT and DELETE objects, and only under `products/<existing product id>/` or `variants/<existing variant id>/`. DELETE is refused by policy while any product or variant row references the path. **No UPDATE policy**: objects are immutable, every upload gets a new UUID name. Anonymous users can fetch a known URL but cannot list, upload or delete. Nothing sensitive is stored here; the PromptPay QR stays in the private `store-assets`.
+- **Columns:** `products.image_path` and `product_variants.image_path` (nullable text, relative path only). A CHECK ties each path to its own row. Sellers get UPDATE on that one column; no other grant changes. `create_product` is unchanged.
+- **URL resolution:** the app builds `<VITE_SUPABASE_URL>/storage/v1/object/public/product-images/<image_path>` as a pure string; a broken file falls back to the placeholder.
+- **Fallback rule (one domain function):** variant image, else product image, else placeholder. Variants without their own image share the product image. Removing a product image clears only `products.image_path`; variant images are never touched.
+- **Upload rules:** choosing a file is local only; upload happens only on explicit Save; cancel before Save creates no object; a late upload response cannot attach after cancel. One 640 px WebP (JPEG fallback) rendition, no thumbnails. Dimension validation is client-side only (accepted limitation).
 
 ## 7. Transaction flows
 
@@ -205,7 +215,8 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 | M1b | Staging gate: separate Cloud Staging project, signup probe, migrations, RLS/RPC/Realtime checks, smoke tests S1–S8, Cloud concurrency script (anon key + two users), CI job for `db reset` + pgTAP + concurrency (see `docs/STAGING-DEPLOYMENT.md`) | Evidence log filled; gate to any Production push. Frontend M2+ can proceed against local meanwhile |
 | M2 (**closed locally 2026-12-23**) | Auth config, sign-in, session, guard, OPERATIONS.md, signup verification script | Invited seller signs in, signup rejected. **Done locally**: email/password sign-in (`features/auth`), persisted session, `AuthGate` (inactive = no profile row = "Account not active"), Switch seller = local sign-out + query cache clear. `npm run verify:signup` passes locally. **Cloud signup gate unverified** (see SECURITY-REVIEW M2 section). Frontend env is `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`; the build aborts if either is missing. Register UI is a placeholder until M3/M4 |
 | M3 (**built and verified locally 2026-12-23**) | Products, variants, categories, `create_product`, `adjust_stock`, movements, `set_*_active`, case-insensitive uniqueness, react-router shell | Audit fields correct. **Done locally**: `/stock` list with search, category and stock filters; add/edit product (simple and multi-variant, per-variant saves); categories; Adjust and History dialogs with URL state (`?adjust=`, `?history=`); latest-50 history. Not on Cloud. Details and test evidence: `docs/M3-PLAN.md` |
-| M4 | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
+| M3b (**approved, planned, not started**) | Product and variant images: public `product-images` bucket, `image_path` columns, seller-only upload/delete policies, one 640 px WebP rendition, explicit-Save upload flow, variant-then-product-then-placeholder fallback, manual orphan report. Must be complete before M4. Plan: `docs/PRODUCT-IMAGES-PLAN.md` | pgTAP, Storage API, concurrency, Vitest and browser tests pass locally; docs updated. **Not done yet** |
+| M4 (next after M3b) | POS screen, persisted cart, online status | Cart survives refresh, offline blocks writes |
 | M5 | `preview_checkout`, `checkout`, cash and QR flow, owner settings (QR) | Concurrency, idempotency, rollback tests pass |
 | M6 | Orders list with seller filter, detail, `cancel_order` | Double cancel restores once |
 | M7 | Realtime sync. **Prerequisite: change `dashboard_summary` low-stock threshold from 5 to 3 (app-wide threshold is 3)** | Two devices stay in sync |
