@@ -157,3 +157,13 @@ Behaviour: keyboard (Arrow keys, Enter/Space, Escape), selected option `aria-sel
 After review feedback ("mobile responsive is not good layout"): product cards, variant rows, edit and create forms, categories header, filter chips and the bottom nav were reworked for phones (details in `DESIGN.md`). The seller card and Switch seller moved from Home into an Account menu in the nav (`src/app/AccountMenu.tsx`); Home is now a short greeting placeholder until M4.
 
 Verified (local, headless Chrome): no horizontal overflow at 360, 390 and 820px; stock list, edit page and Account menu screenshots reviewed at 390 and 820px; menu opens inside the viewport, Escape closes it, Switch seller signs out; `npm run check` green before the menu was added and the build green after. Not verified: categories, new-product and adjust screens at phone widths (screenshots not viewed), light mode, real devices, screen readers, the Dropdown after its restyle. The scratch script `m3e2e.mjs` is stale (old selectors) and was not re-run.
+
+## 15. Navbar restyle (Stitch "Responsive NavBar" reference)
+
+The nav was extracted to `NavBar.tsx` and restyled to the reference (see `DESIGN.md`): 80px rail with Account anchored at the bottom, three-column 52px bottom bar on phones. Page padding beside the rail changed from `pl-28` to `pl-24`. Verified in headless Chrome at 390px and 820px (screenshots viewed; menu opens in view, Escape closes, Switch seller signs out) and `npm run check` green (13 files, 83 tests, build). Not verified: light mode, real devices, screen readers, other screens' layout after the 4px rail change.
+
+Follow-up: a CSS-filled Lucide icon looked wrong, so the nav icons moved to Phosphor (`fill` when active, `regular` otherwise) and the phone active tab background became solid `primary-container`. Re-checked in headless Chrome at 390px and 820px; `npm run check` green. Light mode not checked.
+
+## 16. Icons and motion (Phosphor, GSAP)
+
+Two dependencies were added after review feedback: `@phosphor-icons/react` (nav icons only, `fill` when active; Lucide has no filled variants and stays the icon set everywhere else) and `gsap` + `@gsap/react` for enter animations (menus, dialog, route fade, product cards) and the nav icon crossfade. Details and the CSS-vs-GSAP split are in `DESIGN.md` ("Motion (GSAP)"). Verified in headless Chrome at 820px: nav icons caught mid-crossfade and ended filled, dialog/menu/cards finish and leave no inline styles, no console errors; `npm run check` green (13 files, 83 tests, build). Not verified: perceived timing in a real browser (one headless run finished the dialog fade late), reduced-motion behaviour, light mode, bundle size impact (the JS chunk was already over 500 kB).

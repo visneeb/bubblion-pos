@@ -187,3 +187,13 @@ Custom listbox instead of the native OS popup. Pill trigger (`rounded-full`) for
 Breakpoints: phones below `sm` (640px), bottom tabs below `md` (768px), side rail from `md`. Rules used on phones: 48px nav items with safe-area bottom padding; primary actions full width (Add category, Save product); product and variant rows put name/SKU and badge on one line, then Adjust and History as two equal columns, and Edit becomes icon-only; form fields use a two-column grid with name and SKU spanning both; filter chips scroll horizontally instead of wrapping; no horizontal page overflow at 360, 390 and 820px.
 
 Account menu: the signed-in seller card moved out of Home into an **Account** item (avatar initial) at the end of the nav. It shows name, Owner/Seller badge and **Switch seller**, opens upward on phones and to the right on the rail, and closes on Escape or outside click. It reuses the shared menu panel styles.
+
+### Navigation bar (Stitch "Responsive NavBar" reference)
+
+`src/app/NavBar.tsx` + `AccountMenu.tsx`. Side rail from `md`: 80px wide, Home and Stock at the top, Account anchored to the bottom behind a divider (44px avatar in `tertiary-container` with the seller's name under it). Below `md`: a three-column bottom bar (Home, Stock, Account) with equal 52px items, a solid `primary-container` active state (the reference's 70% tint was dropped) and safe-area bottom padding. Account opens the menu (name, role badge, Switch seller) to the right of the rail, or upward on phones. New token `--tertiary-container-foreground` for the avatar text. Icons: Phosphor (`@phosphor-icons/react`), 24px, `weight="fill"` when the tab is active and `regular` otherwise; Lucide has no filled variants. All other icons in the app stay on Lucide. Left out: the reference's brand tile at the top of the rail, because the header already shows the logo. Supersedes the earlier "Mobile layout and account menu" notes on nav item height (48px, now 52px) and Account placement.
+
+
+## Motion (GSAP)
+
+GSAP (`gsap` + `@gsap/react`) drives meaningful motion only: nav icon crossfade with a pop on the filled icon (`NavBar.tsx`), enter animations for Select, Dropdown, Account menu and Dialog, a short fade per route (`AppShell.tsx`) and a rise-in for product cards. They share `src/shared/hooks/useEnter.ts` (0.22s, `power2.out`, `clearProps` so no inline styles stay). Enter only: exit animations would need delayed unmounting. Reduced motion skips them. Hover, focus and colour changes, chevron flips and the nav tab colour stay on CSS transitions on purpose.
+
