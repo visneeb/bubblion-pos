@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 
 // Native <dialog>: focus trap, Esc and inert background come from the platform.
@@ -19,6 +20,7 @@ export function Dialog({
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useEnter(ref, open, { y: 16, scale: 0.97 });
   const openRef = useRef(open);
   useEffect(() => {
     openRef.current = open;

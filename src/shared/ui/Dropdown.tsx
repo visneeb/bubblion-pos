@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 import { buttonStyles } from "./buttonStyles";
 import { menuItem, menuPanel } from "./menuStyles";
@@ -38,6 +39,8 @@ export function Dropdown({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const panel = useRef<HTMLUListElement>(null);
+  useEnter(panel, open, { y: -6, scale: 0.98 });
 
   useEffect(() => {
     if (!open) return;
@@ -89,6 +92,7 @@ export function Dropdown({
       </button>
       {open && (
         <ul
+          ref={panel}
           id={menuId}
           role="menu"
           aria-label={ariaLabel ?? label}

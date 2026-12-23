@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 import { menuItem, menuItemSelected, menuPanel } from "./menuStyles";
 
@@ -38,6 +39,8 @@ export function Select({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  const panel = useRef<HTMLUListElement>(null);
+  useEnter(panel, open, { y: up ? 6 : -6, scale: 0.98 });
   const selected = options.find((o) => o.value === value);
 
   const optionEls = () => [
@@ -126,6 +129,7 @@ export function Select({
       </button>
       {open && (
         <ul
+          ref={panel}
           id={listId}
           role="listbox"
           aria-label={ariaLabel}
