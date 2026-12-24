@@ -1,0 +1,336 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { submitCheckout } from "./api/checkout";
+import {
+  CHECKOUT_CODES,
+  makeAttempt,
+  type Outcome,
+  type Receipt,
+} from "./domain/checkout";
+import { useCheckoutStore } from "./checkoutStore";
+import { useCartStore } from "./store";
+
+vi.mock("./api/checkout", () => ({ submitCheckout: vi.fn() }));
+const rpc = vi.mocked(submitCheckout);
+
+const mem = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  },
+});
+
+const V1 = "00000000-0000-0000-0000-0000000000b1";
+const receipt: Receipt = {
+  order_id: "11111111-1111-4111-8111-111111111111",
+  order_no: 12,
+  total_satang: 8500,
+  change_given_satang: 1500,
+  replayed: false,
+};
+const ok = (r: Receipt = receipt): Outcome => ({ kind: "ok", receipt: r });
+const unknown: Outcome = { kind: "unknown" };
+const co = () => useCheckoutStore.getState();
+const cart = () => useCartStore.getState();
+const mk = (cash = 10000, total = 8500) =>
+  makeAttempt({
+    items: [{ variant_id: V1, quantity: 1 }],
+    method: "cash",
+    cashReceived: cash,
+    expectedTotal: total,
+  });
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const savedKey = (uid: string) => `bubblion:checkout:v1:${uid}`;
+
+function bindAs(uid: string) {
+  cart().bind(uid);
+  co().bind(uid);
+}
+beforeEach(() => {
+  mem.clear();
+  rpc.mockReset();
+  co().bind(null);
+  cart().bind(null);
+  bindAs("alice");
+  cart().add(V1);
+});
+
+describe("checkout lifecycle (cash)", () => {
+  it("success: saves the attempt before sending, then clears cart and attempt", async () => {
+    let savedWhileSending: string | null = null;
+    rpc.mockImplementation(async () => {
+      savedWhileSending = mem.get(savedKey("alice")) ?? null;
+      return ok();
+    });
+    const a = mk();
+    co().submit(a, true);
+    expect(co().phase.name).toBe("submitting");
+    expect(cart().locked).toBe(true);
+    await flush();
+    expect(JSON.parse(savedWhileSending ?? "null").key).toBe(a.key);
+    expect(co().phase).toEqual({ name: "completed", receipt });
+    expect(cart().lines).toEqual([]);
+    expect(cart().locked).toBe(false);
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(mem.has("bubblion:cart:v1:alice")).toBe(false);
+  });
+
+  it("duplicate clicks while in flight send one request", async () => {
+    rpc.mockResolvedValue(ok());
+    const a = mk();
+    co().submit(a, true);
+    co().submit(a, true);
+    co().submit(mk(), true);
+    await flush();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("after completion a stray click cannot resubmit", async () => {
+    rpc.mockResolvedValue(ok());
+    co().submit(mk(), true);
+    await flush();
+    co().submit(mk(), true);
+    await flush();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(CHECKOUT_CODES)(
+    "%s → failed with that code, attempt cleared, cart editable",
+    async (code) => {
+      rpc.mockResolvedValue({ kind: "rejected", code });
+      co().submit(mk(), true);
+      await flush();
+      expect(co().phase).toEqual({ name: "failed", code });
+      expect(mem.has(savedKey("alice"))).toBe(false);
+      cart().add(V1);
+      expect(cart().lines[0]?.qty).toBe(2);
+    },
+  );
+
+  it("after a rejection a corrected attempt uses a NEW key", async () => {
+    rpc
+      .mockResolvedValueOnce({ kind: "rejected", code: "INSUFFICIENT_CASH" })
+      .mockResolvedValueOnce(ok());
+    const first = mk(5000);
+    co().submit(first, true);
+    await flush();
+    const second = mk(10000);
+    co().submit(second, true);
+    await flush();
+    expect(rpc.mock.calls.map((c) => c[0].key)).toEqual([
+      first.key,
+      second.key,
+    ]);
+    expect(first.key).not.toBe(second.key);
+    expect(co().phase.name).toBe("completed");
+  });
+
+  it("network failure → unconfirmed: attempt kept, cart frozen, retry resends the SAME attempt", async () => {
+    rpc.mockResolvedValueOnce(unknown).mockResolvedValueOnce(ok());
+    const a = mk();
+    co().submit(a, true);
+    await flush();
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    expect(JSON.parse(mem.get(savedKey("alice")) ?? "null")).toEqual(a);
+    cart().add("other");
+    cart().clear();
+    expect(cart().lines).toEqual([{ variantId: V1, qty: 1 }]);
+    co().submit(mk(20000), true); // a different payload cannot sneak in
+    expect(rpc).toHaveBeenCalledTimes(1);
+    co().retry(true);
+    await flush();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1]?.[0]).toBe(rpc.mock.calls[0]?.[0]);
+    expect(co().phase.name).toBe("completed");
+  });
+
+  it("server committed but the response was lost: the retry shows the ORIGINAL order (replayed)", async () => {
+    const original: Receipt = { ...receipt, order_no: 41, replayed: true };
+    rpc.mockResolvedValueOnce(unknown).mockResolvedValueOnce(ok(original));
+    co().submit(mk(), true);
+    await flush();
+    co().retry(true);
+    await flush();
+    expect(co().phase).toEqual({ name: "completed", receipt: original });
+    expect(cart().lines).toEqual([]);
+    expect(mem.has(savedKey("alice"))).toBe(false);
+  });
+
+  it("repeated unknown outcomes keep the same attempt every time", async () => {
+    rpc.mockResolvedValue(unknown);
+    const a = mk();
+    co().submit(a, true);
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      co().retry(true);
+      await flush();
+    }
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual([a, a, a, a]);
+    expect(co().phase.name).toBe("unconfirmed");
+  });
+
+  it("a retry refused before the server's replay lookup (FORBIDDEN) stays unconfirmed and saved", async () => {
+    rpc
+      .mockResolvedValueOnce(unknown)
+      .mockResolvedValueOnce({ kind: "rejected", code: "FORBIDDEN" });
+    const a = mk();
+    co().submit(a, true);
+    await flush();
+    co().retry(true);
+    await flush();
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    expect(mem.has(savedKey("alice"))).toBe(true);
+  });
+
+  it("a retry refused after the lookup (OUT_OF_STOCK) proves there is no order: failed, attempt cleared", async () => {
+    rpc
+      .mockResolvedValueOnce(unknown)
+      .mockResolvedValueOnce({ kind: "rejected", code: "OUT_OF_STOCK" });
+    co().submit(mk(), true);
+    await flush();
+    co().retry(true);
+    await flush();
+    expect(co().phase).toEqual({ name: "failed", code: "OUT_OF_STOCK" });
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(cart().locked).toBe(false);
+  });
+
+  it("offline: nothing is sent for a new attempt or a retry", async () => {
+    co().submit(mk(), false);
+    expect(co().phase.name).toBe("reviewing");
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValue(unknown);
+    co().submit(mk(), true);
+    await flush();
+    co().retry(false);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(co().phase.name).toBe("unconfirmed");
+  });
+
+  it("a reload restores a saved attempt as unconfirmed with the cart frozen", () => {
+    const a = mk();
+    mem.set(savedKey("alice"), JSON.stringify(a));
+    co().bind(null);
+    cart().bind(null);
+    bindAs("alice");
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    expect(cart().locked).toBe(true);
+    cart().add("x");
+    expect(cart().lines).toEqual([{ variantId: V1, qty: 1 }]);
+  });
+
+  it("junk in storage is ignored", () => {
+    mem.set(savedKey("alice"), "{nope");
+    co().bind(null);
+    bindAs("alice");
+    expect(co().phase.name).toBe("reviewing");
+  });
+});
+
+describe("checkout lifecycle (PromptPay)", () => {
+  const qrAttempt = () => makeAttempt({ items: [{ variant_id: V1, quantity: 1 }], method: "promptpay_qr", cashReceived: 0, expectedTotal: 8500 });
+  it("choosing PromptPay creates nothing: no request, no saved attempt, cart still editable", () => {
+    co().startQr();
+    expect(co().phase.name).toBe("awaiting_qr");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(cart().locked).toBe(false);
+    co().back();
+    expect(co().phase.name).toBe("reviewing");
+  });
+  it("only the confirmed submit calls checkout, with method promptpay_qr and cash 0", async () => {
+    rpc.mockResolvedValue(ok({ ...receipt, change_given_satang: null }));
+    co().startQr();
+    const a = qrAttempt();
+    co().submit(a, true);
+    await flush();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]?.[0]).toMatchObject({ method: "promptpay_qr", cashReceived: 0, expectedTotal: 8500 });
+    expect(co().phase).toMatchObject({ name: "completed", receipt: { change_given_satang: null } });
+    expect(cart().lines).toEqual([]);
+  });
+  it("lost response: retry resends the same QR attempt and returns the original order", async () => {
+    const original: Receipt = { ...receipt, order_no: 30, change_given_satang: null, replayed: true };
+    rpc.mockResolvedValueOnce(unknown).mockResolvedValueOnce(ok(original));
+    const a = qrAttempt();
+    co().startQr();
+    co().submit(a, true);
+    await flush();
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    co().retry(true);
+    await flush();
+    expect(rpc.mock.calls[1]?.[0]).toBe(a);
+    expect(co().phase).toEqual({ name: "completed", receipt: original });
+  });
+  it("a refused QR sale returns to a fresh attempt next time (new key)", async () => {
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "OUT_OF_STOCK" }).mockResolvedValueOnce(ok());
+    const a = qrAttempt();
+    co().startQr();
+    co().submit(a, true);
+    await flush();
+    expect(co().phase).toEqual({ name: "failed", code: "OUT_OF_STOCK" });
+    const b = qrAttempt();
+    co().submit(b, true);
+    await flush();
+    expect(a.key).not.toBe(b.key);
+  });
+  it("offline: PromptPay confirmation sends nothing", () => {
+    co().startQr();
+    co().submit(qrAttempt(), false);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(co().phase.name).toBe("awaiting_qr");
+  });
+});
+
+describe("account switching during checkout", () => {
+  it("the next seller sees a clean, unlocked checkout and cannot see or resolve the first seller's sale", async () => {
+    let resolve: (o: Outcome) => void = () => {};
+    rpc.mockImplementationOnce(
+      () => new Promise<Outcome>((r) => (resolve = r)),
+    );
+    const a = mk();
+    co().submit(a, true);
+    co().bind(null);
+    cart().bind(null);
+    bindAs("bob");
+    expect(co().phase.name).toBe("reviewing");
+    expect(cart().lines).toEqual([]);
+    expect(cart().locked).toBe(false);
+    resolve(ok()); // alice's response arrives while bob is signed in
+    await flush();
+    expect(co().ownerId).toBe("bob");
+    expect(co().phase.name).toBe("reviewing");
+    expect(mem.has("bubblion:cart:v1:alice")).toBe(true); // her cart is untouched
+    expect(JSON.parse(mem.get(savedKey("alice")) ?? "null")).toEqual(a); // and her attempt still saved
+    expect(mem.has(savedKey("bob"))).toBe(false);
+  });
+
+  it("when alice returns she gets her attempt back and a retry yields the original order", async () => {
+    let resolve: (o: Outcome) => void = () => {};
+    rpc.mockImplementationOnce(
+      () => new Promise<Outcome>((r) => (resolve = r)),
+    );
+    const a = mk();
+    co().submit(a, true);
+    co().bind(null);
+    cart().bind(null);
+    bindAs("bob");
+    co().bind(null);
+    cart().bind(null);
+    bindAs("alice");
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    resolve(ok()); // late answer for the old in-memory attempt is ignored (phase is no longer that submitting)
+    await flush();
+    expect(co().phase.name).toBe("unconfirmed");
+    rpc.mockResolvedValueOnce(ok({ ...receipt, replayed: true }));
+    co().retry(true);
+    await flush();
+    expect(rpc.mock.calls[1]?.[0]).toEqual(a);
+    expect(co().phase).toMatchObject({
+      name: "completed",
+      receipt: { replayed: true },
+    });
+  });
+});

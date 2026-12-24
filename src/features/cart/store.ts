@@ -33,14 +33,12 @@ function save(uid: string, lines: CartLine[]) {
   }
 }
 
-// Idempotency key for the (Phase 2) checkout call: new on every cart change, so a changed cart can
-// never replay an old order. Phase 2 will persist it next to the lines.
-const newKey = () => crypto.randomUUID();
-
 type CartState = {
   ownerId: string | null;
   lines: CartLine[];
-  checkoutKey: string;
+  /** Frozen by the checkout store while a sale is in flight or unconfirmed: edits are ignored. */
+  locked: boolean;
+  setLocked: (locked: boolean) => void;
   bind: (uid: string | null) => void;
   add: (variantId: string, qty?: number) => void;
   setQty: (variantId: string, qty: number) => void;
@@ -50,19 +48,20 @@ type CartState = {
 
 export const useCartStore = create<CartState>()((set, get) => {
   const commit = (next: (lines: CartLine[]) => CartLine[]) => {
-    const { ownerId, lines } = get();
-    if (!ownerId) return;
+    const { ownerId, lines, locked } = get();
+    if (!ownerId || locked) return;
     const updated = next(lines);
     save(ownerId, updated);
-    set({ lines: updated, checkoutKey: newKey() });
+    set({ lines: updated });
   };
   return {
     ownerId: null,
     lines: [],
-    checkoutKey: newKey(),
+    locked: false,
+    setLocked: (locked) => set({ locked }),
     bind: (uid) => {
       if (get().ownerId === uid) return;
-      set({ ownerId: uid, lines: uid ? load(uid) : [], checkoutKey: newKey() });
+      set({ ownerId: uid, lines: uid ? load(uid) : [], locked: false });
     },
     add: (variantId, qty = 1) => commit((l) => addLine(l, variantId, qty)),
     setQty: (variantId, qty) => commit((l) => setQty(l, variantId, qty)),
@@ -75,5 +74,5 @@ export const useCartStore = create<CartState>()((set, get) => {
 export function useCart(uid: string) {
   const s = useCartStore();
   const mine = s.ownerId === uid;
-  return { ...s, lines: mine ? s.lines : [] };
+  return { ...s, lines: mine ? s.lines : [], locked: mine && s.locked };
 }

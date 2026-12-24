@@ -1,10 +1,11 @@
 import { Search, ShoppingCart } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   filterProducts,
   useCatalog,
   type CatalogProduct,
 } from "@/features/products";
+import { useOnline } from "@/shared/hooks/useOnline";
 import { catalogErrorMessage } from "@/shared/lib/catalogError";
 import { formatBaht } from "@/shared/lib/money";
 import { cn } from "@/shared/lib/utils";
@@ -14,6 +15,7 @@ import { Input } from "@/shared/ui/Input";
 import { ErrorNotice, OfflineNotice } from "@/shared/ui/Notice";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { CartPanel } from "./CartPanel";
+import { CheckoutDialog } from "./CheckoutDialog";
 import { resolveCart } from "./domain/cart";
 import { ProductTile } from "./ProductTile";
 import { useCart } from "./store";
@@ -39,6 +41,10 @@ export function RegisterPage({ userId }: { userId: string }) {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const online = useOnline();
+  const openCheckout = useCallback(() => setCheckoutOpen(true), []);
+  const closeCheckout = useCallback(() => setCheckoutOpen(false), []);
 
   const all = catalog.data;
   const forSale = useMemo(() => sellable(all ?? []), [all]);
@@ -59,6 +65,16 @@ export function RegisterPage({ userId }: { userId: string }) {
       onSetQty={cart.setQty}
       onRemove={cart.remove}
       onClear={cart.clear}
+      locked={cart.locked}
+      onCharge={() => {
+        setSheetOpen(false);
+        setCheckoutOpen(true);
+      }}
+      onResolve={() => {
+        setSheetOpen(false);
+        setCheckoutOpen(true);
+      }}
+      chargeBlocked={online ? undefined : "Offline. Reconnect to check out."}
     />
   );
 
@@ -172,6 +188,12 @@ export function RegisterPage({ userId }: { userId: string }) {
           {formatBaht(resolved.total)}
         </span>
       </button>
+      <CheckoutDialog
+        userId={userId}
+        open={checkoutOpen}
+        onOpen={openCheckout}
+        onClose={closeCheckout}
+      />
       <Dialog
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}

@@ -25,6 +25,7 @@ vi.mock("@/features/products", async () => {
     ProductImage: () => h("div", { "data-placeholder": true }),
   };
 });
+vi.mock("./CheckoutDialog", () => ({ CheckoutDialog: () => null })); // covered in checkout.test.ts
 const net = vi.hoisted(() => ({ online: true }));
 vi.mock("@/shared/hooks/useOnline", () => ({ useOnline: () => net.online }));
 vi.mock("@/shared/lib/env", () => ({
@@ -140,6 +141,7 @@ describe("CartPanel", () => {
   const panel = (
     lines: { variantId: string; qty: number }[],
     catalog: CatalogProduct[],
+    extra: Record<string, unknown> = {},
   ) =>
     renderToStaticMarkup(
       createElement(CartPanel, {
@@ -147,6 +149,7 @@ describe("CartPanel", () => {
         onSetQty: () => {},
         onRemove: () => {},
         onClear: () => {},
+        ...extra,
       }),
     );
   it("empty state", () => {
@@ -163,5 +166,32 @@ describe("CartPanel", () => {
     expect(html).toContain("THB\u00A0360");
     expect(html).toContain("No longer available");
     expect(html).toContain("Remove unavailable");
+  });
+  it("Checkout button appears with onCharge; blocked reason disables it", () => {
+    const l = [{ variantId: "v1", qty: 1 }];
+    expect(panel(l, [p()])).not.toContain("Checkout");
+    expect(panel(l, [p()], { onCharge: () => {} })).toMatch(
+      /<button[^>]*class="[^"]*"[^>]*>Checkout<\/button>/,
+    );
+    const blocked = panel(l, [p()], {
+      onCharge: () => {},
+      chargeBlocked: "Offline. Reconnect to check out.",
+    });
+    expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*>Checkout<\/button>/);
+    expect(blocked).toContain("Offline. Reconnect to check out.");
+  });
+  it("locked: controls disabled, no Checkout, explains why and offers Check sale", () => {
+    const html = panel([{ variantId: "v1", qty: 2 }], [p()], {
+      locked: true,
+      onCharge: () => {},
+      onResolve: () => {},
+    });
+    expect(html).toContain("cart is locked");
+    expect(html).toContain("Check sale");
+    expect(html).not.toContain(">Checkout<");
+    expect(html).toMatch(
+      /aria-label="Increase [^"]*"[^>]*disabled|disabled=""[^>]*aria-label="Increase/,
+    );
+    expect(html).toMatch(/disabled=""[^>]*>Clear cart<|>Clear cart<\/button>/);
   });
 });

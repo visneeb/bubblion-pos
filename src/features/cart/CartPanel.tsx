@@ -16,10 +16,12 @@ const qtyBtn =
 
 function Line({
   line,
+  locked,
   onSetQty,
   onRemove,
 }: {
   line: ResolvedLine;
+  locked: boolean;
   onSetQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
 }) {
@@ -60,7 +62,7 @@ function Line({
           type="button"
           className={qtyBtn}
           aria-label={`Decrease ${name}`}
-          disabled={line.qty <= 1}
+          disabled={locked || line.qty <= 1}
           onClick={() => onSetQty(line.variantId, line.qty - 1)}
         >
           <Minus className="size-4" aria-hidden />
@@ -72,7 +74,7 @@ function Line({
           type="button"
           className={qtyBtn}
           aria-label={`Increase ${name}`}
-          disabled={!canAdd}
+          disabled={locked || !canAdd}
           onClick={() => onSetQty(line.variantId, line.qty + 1)}
         >
           <Plus className="size-4" aria-hidden />
@@ -81,6 +83,7 @@ function Line({
           type="button"
           className="grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-accent"
           aria-label={`Remove ${name}`}
+          disabled={locked}
           onClick={() => onRemove(line.variantId)}
         >
           <Trash2 className="size-4" aria-hidden />
@@ -96,11 +99,22 @@ export function CartPanel({
   onSetQty,
   onRemove,
   onClear,
+  locked = false,
+  onCharge,
+  onResolve,
+  chargeBlocked,
 }: {
   cart: ResolvedCart;
   onSetQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
+  /** A sale is in flight or unconfirmed: the cart cannot change. */
+  locked?: boolean;
+  onCharge?: () => void;
+  /** Opens the unconfirmed sale. */
+  onResolve?: () => void;
+  /** Why charging is unavailable right now (shown, button disabled). */
+  chargeBlocked?: string;
 }) {
   if (cart.lines.length === 0)
     return (
@@ -111,7 +125,20 @@ export function CartPanel({
   const unavailable = cart.lines.filter((l) => l.problem);
   return (
     <div className="space-y-3">
-      {unavailable.length > 0 && (
+      {locked && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-md bg-warning-container p-3 text-sm font-medium text-warning-container-foreground"
+        >
+          <p>A sale is waiting to be confirmed, so the cart is locked.</p>
+          {onResolve && (
+            <Button variant="secondary" onClick={onResolve}>
+              Check sale
+            </Button>
+          )}
+        </div>
+      )}
+      {!locked && unavailable.length > 0 && (
         <div
           role="alert"
           className="space-y-2 rounded-md bg-warning-container p-3 text-sm font-medium text-warning-container-foreground"
@@ -139,6 +166,7 @@ export function CartPanel({
           <Line
             key={l.variantId}
             line={l}
+            locked={locked}
             onSetQty={onSetQty}
             onRemove={onRemove}
           />
@@ -152,7 +180,31 @@ export function CartPanel({
           {formatBaht(cart.total)}
         </span>
       </div>
-      <Button variant="secondary" onClick={onClear} className="w-full">
+      {onCharge && !locked && (
+        <>
+          <Button
+            onClick={onCharge}
+            disabled={!!chargeBlocked}
+            className="w-full"
+          >
+            Checkout
+          </Button>
+          {chargeBlocked && (
+            <p
+              role="status"
+              className="text-sm font-medium text-muted-foreground"
+            >
+              {chargeBlocked}
+            </p>
+          )}
+        </>
+      )}
+      <Button
+        variant="secondary"
+        onClick={onClear}
+        disabled={locked}
+        className="w-full"
+      >
         Clear cart
       </Button>
     </div>

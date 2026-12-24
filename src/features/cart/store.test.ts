@@ -49,13 +49,18 @@ describe("cart store", () => {
     expect(mem.get("bubblion:cart:v1:alice")).not.toContain("b-item");
   });
 
-  it("issues a new checkout key on every cart change", () => {
+  it("ignores every mutation while locked (sale in flight or unconfirmed); bind unlocks", () => {
     s().bind("alice");
-    const k0 = s().checkoutKey;
     s().add("v1");
-    const k1 = s().checkoutKey;
-    s().setQty("v1", 3);
-    expect(new Set([k0, k1, s().checkoutKey]).size).toBe(3);
+    s().setLocked(true);
+    s().add("v2");
+    s().setQty("v1", 5);
+    s().remove("v1");
+    s().clear();
+    expect(s().lines).toEqual([{ variantId: "v1", qty: 1 }]);
+    expect(mem.get("bubblion:cart:v1:alice")).toContain("v1");
+    s().bind("bob");
+    expect(s().locked).toBe(false);
   });
 
   it("clear empties the cart and its storage entry", () => {
