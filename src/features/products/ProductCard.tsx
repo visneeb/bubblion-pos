@@ -32,7 +32,8 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
   return (
     <li
       ref={card}
-      className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4">
+      className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4"
+    >
       <div className="flex items-start justify-between gap-3">
         <ProductImage
           path={product.image_path}
@@ -74,7 +75,11 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
             <div className="flex min-w-0 items-start justify-between gap-3">
               <ProductImage
                 path={effectiveImagePath(v, product)}
-                alt={effectiveImagePath(v, product) ? `${product.name} ${v.name} photo` : ""}
+                alt={
+                  effectiveImagePath(v, product)
+                    ? `${product.name} ${v.name} photo`
+                    : ""
+                }
                 className="size-12"
               />
               <div className="min-w-0 flex-1">

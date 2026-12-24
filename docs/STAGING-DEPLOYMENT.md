@@ -43,7 +43,7 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 - [ ] `npx supabase link --project-ref <staging-ref>`
 - [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql`, `20260101000200_catalog_integrity.sql` and `20260101000300_product_images.sql`, nothing else.
 - [ ] `npx supabase db push`
-- [ ] `npx supabase migration list` shows all three applied, local = remote.
+- [ ] `npx supabase migration list` shows all four applied, local = remote.
 - [ ] Confirm `seed.sql` was not applied: `select count(*) from public.products;` = 0 (read-only SQL Editor query).
 - [ ] Types: `npx supabase gen types typescript --linked` has no diff against the committed types file (once the file exists).
 
@@ -63,9 +63,12 @@ Separate from A5. Do **not** change the A5 checks: `store-assets` stays private 
 - [ ] **Public read vs listing:** anonymous `GET /storage/v1/object/public/product-images/<known path>` returns the file (200); anonymous list (`POST /storage/v1/object/list/product-images`) returns nothing or is rejected.
 - [ ] Anonymous upload and anonymous delete: rejected.
 - [ ] Seller delete of an object referenced by a product or variant: rejected; delete of an unreferenced object: allowed.
-- [ ] Inactive seller upload and delete: rejected.
+- [ ] Inactive seller upload and delete (delete an **unreferenced** object, otherwise the reference rule hides a broken role check): rejected.
+- [ ] Seller move (rename) of a referenced and of an unreferenced object: rejected; copy to another bucket or an invalid path: rejected.
+- [ ] `store-assets` re-check after the M3b migration: anonymous list, public route and `/object/authenticated/` route all return nothing or 400/404.
+- [ ] Note: for this public bucket `/object/authenticated/product-images/<known path>` also serves a known name to anonymous callers (same as the public route). That is expected, not a failure.
 - [ ] Test objects created here are deleted afterwards through the Storage API (unreferenced ones only).
-- [ ] A4 now expects four migrations (M3b migration `20260101000300_product_images.sql` exists locally). None of this has been run on Staging.
+- [ ] A4 expects four migrations (`20260101000300_product_images.sql` is the fourth). The same checks pass locally (41 Storage API tests, pgTAP 04: 60 assertions, closeout 2026-12-24); **none of this has been run on Staging or Production.**
 
 ### A6. RLS, grants and function permissions (read-only SQL in SQL Editor)
 Run the same assertions as the local pgTAP structural checks. Paste the results in the log.

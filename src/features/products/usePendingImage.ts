@@ -23,33 +23,30 @@ export function usePendingImage() {
 
   useEffect(() => drop, [drop]); // free the preview when the field goes away
 
-  const choose = useCallback(
-    async (file: File) => {
-      const mine = ++latest.current;
-      setError(undefined);
-      setPreparing(true);
-      const io = createBrowserImageIo();
-      try {
-        const prepared = await prepareImage(file, io);
-        if (mine !== latest.current) return; // cancelled or replaced meanwhile
-        if (previewRef.current) URL.revokeObjectURL(previewRef.current);
-        previewRef.current = URL.createObjectURL(prepared.blob);
-        setImage(prepared);
-        setPreview(previewRef.current);
-      } catch (e) {
-        if (mine !== latest.current) return;
-        setError(
-          e instanceof ImageProblemError
-            ? imageProblemMessage(e.problem)
-            : "This file is not a valid image.",
-        );
-      } finally {
-        io.release();
-        if (mine === latest.current) setPreparing(false);
-      }
-    },
-    [],
-  );
+  const choose = useCallback(async (file: File) => {
+    const mine = ++latest.current;
+    setError(undefined);
+    setPreparing(true);
+    const io = createBrowserImageIo();
+    try {
+      const prepared = await prepareImage(file, io);
+      if (mine !== latest.current) return; // cancelled or replaced meanwhile
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      previewRef.current = URL.createObjectURL(prepared.blob);
+      setImage(prepared);
+      setPreview(previewRef.current);
+    } catch (e) {
+      if (mine !== latest.current) return;
+      setError(
+        e instanceof ImageProblemError
+          ? imageProblemMessage(e.problem)
+          : "This file is not a valid image.",
+      );
+    } finally {
+      io.release();
+      if (mine === latest.current) setPreparing(false);
+    }
+  }, []);
 
   return { image, preview, preparing, error, choose, drop, setError };
 }

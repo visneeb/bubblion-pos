@@ -1,6 +1,6 @@
 # M3b: product and variant images (plan, revision 2, 2026-12-23)
 
-Status: **built and verified locally on 2026-12-23** (results and deviations in section 16). Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
+Status: **Built — local verification incomplete** (closeout review 2026-12-24 in section 17; first results and deviations in section 16). Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
 
 The roadmap lives in `ARCHITECTURE.md` section 11 (there is no separate roadmap file). M3b sits between M3 and M4.
 
@@ -194,7 +194,7 @@ User-initiated retry only. No automatic retry, no offline queue.
 
 ## 10. Testing requirements
 
-Nothing here has been run. Claims of "passed" are only allowed after actual execution and are recorded in `M3-PLAN`-style result sections when the work is done.
+This is the test plan as approved. Claims of "passed" are only allowed after actual execution; actual results are in sections 16 (2026-12-23) and 17 (closeout, 2026-12-24).
 
 **Vitest (domain and UI, node, `renderToStaticMarkup`)**
 - Variant image beats product image. Product fallback works. Placeholder (`null`) when neither exists.
@@ -362,8 +362,8 @@ If fetching by URL is required it must run in an **Edge Function** (a real reaso
 None blocking. Items to confirm during implementation:
 
 1. `docs/development-roadmap.md` does not exist; the roadmap is `ARCHITECTURE.md` section 11 and was updated there instead of creating a duplicate file.
-2. `STAGING-DEPLOYMENT.md` A4 currently expects three migrations; it becomes four when M3b is built. The new bucket checks are added as A5b now, and A4 is to be updated when the migration exists.
-3. The orphan-report SQL in `OPERATIONS.md` is a draft until it has been executed against the local database in step 12.
+2. `STAGING-DEPLOYMENT.md` A4 now expects four migrations and the bucket checks are A5b (resolved, confirmed in the 2026-12-24 closeout).
+3. The orphan-report SQL in `OPERATIONS.md` has been executed against the local database (2026-12-23 and again read-only on 2026-12-24, section 17.5). Not run on Staging or Production.
 
 ## 16. Results (local only, 2026-12-23)
 
@@ -391,7 +391,116 @@ Everything ran against the local stack. Nothing was run on Cloud, Staging or Pro
 - The `ProductCard` equal-size render test was not written (the card needs inventory context); the `ProductImage` placeholder-vs-photo box test and the browser run cover it.
 
 **Not tested**
-- Cloud/Staging (A5b checklist not run), real phones and cameras, iOS HEIC, real Safari WebP encoding (only a stubbed-encoder unit test), light mode, screen readers, a tab closed mid-upload, negative controls for the storage policies other than the defect above, and the GSAP animation timing of the new cards.
+- Cloud/Staging (A5b checklist not run), real phones and cameras, iOS HEIC, real Safari WebP encoding (only a stubbed-encoder unit test), light mode, screen readers, a tab closed mid-upload, negative controls for the storage policies other than the defect above (**now done, see section 17**), and the GSAP animation timing of the new cards.
 - Two test products (`Photo Test Zine`) and a few orphan objects remain in the local database from the browser run; `db reset` clears them.
 
 **Checklist status:** steps 1 to 12 done except the AddVariant item in step 7 (see deviations). Cloud deployment is a separate, not yet approved step.
+
+## 17. Closeout review (2026-12-24, local only)
+
+**Status: Built — local verification incomplete.** Every security criterion passed. Two items are open and both need the same approval: `supabase db reset` (it also erases the local test data that is waiting for your cleanup decision) and a re-run of the browser script afterwards. Nothing was run against Cloud, Staging or Production, nothing was deployed, nothing was committed, and no existing migration was changed.
+
+Section 16 stays as the historical record of the 2026-12-23 run. Where this section differs from it, this section is newer.
+
+### 17.1 What was executed (this session, local stack)
+
+| Check | Result | Notes |
+|---|---|---|
+| `supabase test db` (pgTAP) | **255 of 256 pass** | 02: 97/97, 03: 72/72, **04: 60/60** (50 before plus 10 closeout assertions). 01: 26/27. The one failure is `01` test 1 "trigger created a profile per auth user" (have 7, want 3): it counts every profile in the database and the local database was **not reset**, so the 4 existing profiles are added to the 3 fixtures. Not a product defect; it needs the reset to show 27/27. |
+| `npm run db:test:storage` | **41/41 Storage API tests, 8/8 race rounds** | 18 original plus 23 new negative controls (17.2). |
+| `npm run db:test:concurrency` | **6/6 checkout and 7/7 catalog** | Earlier M2/M3 guarantees hold. |
+| `npm run check` (from `D:/...`) | **18 files, 132 tests**, lint, typecheck, build clean | Unchanged from section 16. |
+| Types check | **identical to generator output** | 17.4. |
+| Orphan report | executed read-only | 17.5. |
+
+| Not run | Why |
+|---|---|
+| `supabase db reset` | It would erase the local test data and orphan objects before you had seen the report and approved cleanup. |
+| Headless-Chrome script (historical 36/36) | **Blocked.** It assumes the clean reset state and resets rows with plain SQL, which is exactly what left the orphans. Re-running it on this database would add more. Section 16's 36/36 stays as a historical result; it was **not reproduced** in this review. |
+| Cloud, Staging, Production | Out of bounds. A4 and A5b stay unexecuted. |
+
+### 17.2 Storage policy negative controls (Priority 1)
+
+Inspected the live policy SQL (`pg_policies`): the delete policy uses `objects.name` in **both** `exists` subqueries (products and variants); the insert policy uses `objects.name` inside its subqueries; the top-level `name` references are unambiguous.
+
+A review finding came first: the earlier delete denials for anon and the inactive seller used objects that were also **referenced**, so the reference rule alone would have denied them and those checks proved nothing about the role rule. The new tests always use **unreferenced** targets, plus a positive control that the same kind of object **can** be deleted.
+
+Tests added (pgTAP 04 grew to 60, Storage API script to 41). All pass.
+
+| Area | Verified through the real Storage API and pgTAP |
+|---|---|
+| INSERT | Active seller uploads to an existing product path and an existing variant path. Rejected: inactive seller (valid JWT), anonymous, nonexistent product, nonexistent variant, variant id under `products/`, product id under `variants/`, extensions `.png .gif .jpeg .WEBP`, none, `.webp.exe`, `.webp.txt`, a non-uuid file name, `..` in the path, an upper-case folder id, an extra sub-folder, an unknown top folder, a trailing newline (pgTAP), store-assets, a nonexistent bucket, 2 MiB, `image/gif`, `image/png`. Overwrite (upsert) by the same and by another seller is rejected and the bytes stay unchanged. A plain re-upload onto an existing name fails. |
+| UPDATE-like | **Move** of a referenced object and of an unreferenced object is rejected and the source stays. **Copy** into another bucket or an invalid path is rejected. No UPDATE policy exists and an added one is detected (17.3). |
+| DELETE | Rejected, with the object still present: inactive seller (valid JWT), anonymous, invalid-path object, store-assets object by a non-owner, a same-named object in the wrong bucket. A mixed batch removes only the unreferenced object. **Referenced by a product: kept. Referenced by a variant: kept** (Storage API and pgTAP). Once unreferenced it can be deleted. |
+| SELECT | Anonymous list returns nothing for the root, `products`, `variants`, a product folder, a variant folder and a search. Inactive seller list returns nothing. Active seller lists. Public GET of a known URL returns 200 (content-type `image/webp`). A missing object is a 4xx. Anonymous cannot mint a signed URL. |
+| store-assets | Still private: anonymous list, public route and authenticated route all refused (400/404); active seller can read; inactive seller cannot; owner uploads and deletes; seller cannot upload or delete; its four policies are unchanged (pgTAP). The owner gets no extra reach into `product-images` paths. |
+
+**Mutation (negative-control) results.** To prove the tests can fail, each mutation below replaced a policy inside a transaction, ran the same 60 pgTAP assertions, and rolled back (live policies checked afterwards).
+
+| Mutation | Failing assertions |
+|---|---|
+| none (baseline) | 0 |
+| delete policy with a bare `name` (the original bug) | 4 |
+| delete without the product-reference check | 3 |
+| delete without the variant-reference check | 3 |
+| delete without the path pattern | 1 |
+| delete not limited to the bucket | 2 |
+| insert without the product/variant existence check | 5 |
+| insert not limited to the bucket | 1 |
+| an UPDATE policy added | 2 |
+| SELECT opened to anon | 2 |
+| delete without `is_active_seller()` (alone) | **0, not detected** |
+| insert without `is_active_seller()` (alone) | **0, not detected** |
+| delete without `is_active_seller()` **and** SELECT opened to all authenticated | 3 |
+| insert reduced to the path pattern only | 6 |
+
+The two "not detected" rows are not test gaps. They are **defence in depth**: deleting needs row visibility, and an inactive seller sees no `storage.objects` rows because the SELECT policy requires an active seller; inserting needs the product or variant to exist, and an inactive seller cannot see those rows either (RLS). Removing one layer alone changes nothing; removing both is caught. Consequence to remember: do not "simplify" these policies by removing the redundant-looking checks.
+
+**Findings (none is a defect; one test expectation of mine was wrong twice and was corrected, not hidden):**
+- The Storage API **collapses `//` to `/`** before the policy runs, so the stored name is the valid single-slash name. Verified in `storage.objects`. No bypass.
+- For a **public** bucket the `/object/authenticated/` route also serves a known name to anonymous callers. Same data as the public route, so it is expected. `store-assets` is refused on every route.
+- Arbitrary bytes up to 1 MiB declared as `image/webp` are accepted (R17, client-side-only validation) and are served with `content-type: image/webp`. No `x-content-type-options` header was observed on the local stack. Informational; see `SECURITY-REVIEW.md` R20.
+
+No defect was found, so no policy or migration was changed.
+
+### 17.3 Database types (Priority 2)
+
+`supabase gen types typescript` run against the local schema and compared with `src/shared/lib/database.types.ts` after ignoring formatting: **identical**. `git diff` against HEAD shows exactly six added lines, no other change. The database reports `image_path` as `text`, nullable, no default, on both tables. `Row`: `string | null`. `Insert` and `Update`: `string | null` optional. (The generator lists the column in `Insert` too even though `authenticated` has no INSERT grant on it; rows are created first, then updated, so no code inserts it.) Decision: **keep the hand edit**, it is documented. Whoever formats generated files next time can regenerate; the comparison above is the check to repeat.
+
+### 17.4 Decisions on the three deviations (Priority 3)
+
+| Deviation | Inspected | Effect | Decision |
+|---|---|---|---|
+| `AddVariant` has no photo picker | `AddVariant.tsx` has no image code; the new variant appears in `VariantEditor`, whose row has the `ImageField` | UX only: one extra step. No security or correctness effect; the image rules are identical on both paths. | **Accept.** A picker there would duplicate the create-then-attach sequence for one saved click. Revisit in M7 polish if sellers ask. |
+| `database.types.ts` edited by hand | Verified equal to generator output (17.3) | None, now proven. Maintainability risk is only that the next regeneration reformats the file. | **Accept.** |
+| No dedicated ProductCard equal-size test | `ProductCard.tsx` renders every thumbnail through `ProductImage`, whose fixed `aspect-square` box is identical with and without a photo (unit-tested), and the headless run on 2026-12-23 measured equal cards | Low: a future edit could bypass `ProductImage` unnoticed. | **Accept.** The risk is covered by `ProductImage` tests plus the browser run (not reproduced today). Add a card render test when M4 reuses the component. |
+
+### 17.5 Local test data and orphans (Priority 5, read-only report)
+
+The orphan report SQL from `OPERATIONS.md` ran against the local database, plus a version without the 24-hour margin. **Nothing was deleted.** The database is exactly as the 2026-12-23 browser run left it, and the new tests removed everything they created (8 objects before and after).
+
+- `product-images` holds **8 objects, 6,272 bytes**. **2 are referenced** (one by the product "Photo Test Zine", one by the variant "Chibi A / CS-PIN-01"). **6 are orphans, 4,488 bytes in total.** No object is both referenced and missing: no row points at a missing file.
+- With the documented 24-hour margin the report returns **0** rows (the newest objects were created about 24 hours ago, so none has aged out yet).
+- Orphans (all created 2026-12-23 11:58 to 12:00 by the browser script; sizes 676 bytes except the first at 1,108):
+  - `products/00000000-0000-0000-0000-0000000000a1/` : `1f6860c4-ef59-4a0b-902b-107722101cfc.webp` (1,108), `8ed56c0e-b0dc-4ef3-b51c-1f51360f387d.webp`, `f233bc94-d34d-4a58-b23d-cd79309e0feb.webp`, `99a10f7f-1fd1-4432-a919-8edc6e68d44e.webp`
+  - `variants/00000000-0000-0000-0000-0000000000b1/` : `cebe494e-b215-4dc7-bd82-36a4db1c96e9.webp`, `7f975206-cb1a-49db-b1c8-841eec7aacaf.webp`
+- Referenced (**must not be deleted**): `products/d0c76f2f-…/fd02ff59-f739-4772-95c4-758e13495ed3.webp` (product "Photo Test Zine") and `variants/00000000-…-0000000000b1/7c41b014-65ca-4ddb-9d0f-f1ffcca127a8.webp` (variant "Chibi A").
+- Probable cause of the orphans (not proven): the browser script resets `image_path` with plain SQL between scenarios, which unlinks a file without deleting it. The app itself deletes replaced and removed files (checked in that run).
+- Other test records: product **"Photo Test Zine"** (variant `IMG-ZINE-1`, stock 0, created by seller "Momo") and its photo; `Starlight Pin` and its variants `CS-PIN-01`/`CS-PIN-02` are seed data. No orders and no stock movements exist; 1 category. The four local accounts (Owner Hana, Momo, Khao, Taro) are the documented local test users. The storage script's own users and objects are removed by that script (verified: counts unchanged).
+- **Is cleanup safe?** Yes for the 6 orphans, by exact path through the Storage API (never by SQL, never by folder prefix, per `OPERATIONS.md`); and `db reset` would clear everything including the 2 referenced objects and "Photo Test Zine". It is **local-only** either way. **Not done: waiting for your approval.**
+
+### 17.6 Acceptance criteria
+
+| Criterion | Status |
+|---|---|
+| Storage negative controls pass | **Met** (41/41, pgTAP 60/60, 13 mutations: 11 detected, 2 equivalent on their own) |
+| Referenced-delete protection for product and variant images | **Met** (API and pgTAP, plus mutation tests) |
+| `store-assets` regression | **Met** |
+| Types match schema | **Met** |
+| Existing M2 and M3 tests still pass | **Partly**: 02 and 03 pass, concurrency 13/13 pass; 01 passes except one assertion that needs a reset database. **Not demonstrated as 27/27** |
+| Deviations documented with decisions | **Met** |
+| All applicable local tests have recorded results | **Not met**: `db reset` and the browser script were not run (blocked, 17.1) |
+| Documentation consistent | **Met** (this pass) |
+| No Cloud or Production change | **Met** |
+
+Result: **Built — local verification incomplete.** To close it: approve `db reset` (and say whether to keep the orphans/test product for anything first), then the full run order is `db reset`, `supabase test db`, `db:test:storage`, `db:test:concurrency`, `npm run check`, and the browser script.

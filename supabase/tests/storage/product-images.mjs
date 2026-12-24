@@ -104,11 +104,9 @@ try {
     assert.ifError(error);
   });
   await test("seller uploads to a variant folder", async () => {
-    const { error } = await bucket(seller.client).upload(
-      variantObj,
-      webp(),
-      { contentType: "image/webp" },
-    );
+    const { error } = await bucket(seller.client).upload(variantObj, webp(), {
+      contentType: "image/webp",
+    });
     assert.ifError(error);
   });
   await test("public GET works without a session", async () => {
@@ -203,7 +201,10 @@ try {
       .update({ image_path: variantObj })
       .eq("id", variantId);
     await bucket(sellerB.client).remove([variantObj]);
-    assert.ok(await exists(variantObj), "referenced variant image must survive");
+    assert.ok(
+      await exists(variantObj),
+      "referenced variant image must survive",
+    );
 
     await bucket(seller.client).remove([unref]);
     assert.ok(!(await exists(unref)), "unreferenced object is removed");
@@ -246,15 +247,21 @@ try {
   // ===================== closeout negative controls (M3b closeout) =====================
   // Real Storage API, real JWTs. Fixtures that sellers could never create are made with the local service key.
   const inactive = await makeSeller("inactive"); // signed in BEFORE deactivation: the JWT stays valid (R9)
-  await db.query("update public.profiles set is_active = false where id = $1", [inactive.id]);
+  await db.query("update public.profiles set is_active = false where id = $1", [
+    inactive.id,
+  ]);
   const owner = await makeSeller("owner");
-  await db.query("update public.profiles set role = 'owner' where id = $1", [owner.id]);
+  await db.query("update public.profiles set role = 'owner' where id = $1", [
+    owner.id,
+  ]);
 
   const adminHas = async (b, name) =>
     !(await admin.storage.from(b).download(name)).error;
 
   const asAdmin = async (b, name) => {
-    const { error } = await admin.storage.from(b).upload(name, webp(), { contentType: "image/webp" });
+    const { error } = await admin.storage
+      .from(b)
+      .upload(name, webp(), { contentType: "image/webp" });
     assert.ifError(error);
     extra.push([b, name]);
   };
@@ -268,13 +275,20 @@ try {
   // ---- INSERT ----
   await test("INSERT: inactive seller (valid JWT) cannot upload", async () => {
     const n = objName("products", productId);
-    const { error } = await bucket(inactive.client).upload(n, webp(), { contentType: "image/webp" });
+    const { error } = await bucket(inactive.client).upload(n, webp(), {
+      contentType: "image/webp",
+    });
     assert.ok(error, "expected an error");
     assert.ok(!(await adminHas(BUCKET, n)), "object must not exist");
   });
   await test("INSERT: a variant id under products/ and a product id under variants/ are rejected", async () => {
-    for (const n of [objName("products", variantId), objName("variants", productId)]) {
-      const { error } = await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" });
+    for (const n of [
+      objName("products", variantId),
+      objName("variants", productId),
+    ]) {
+      const { error } = await bucket(seller.client).upload(n, webp(), {
+        contentType: "image/webp",
+      });
       assert.ok(error, `expected an error for ${n}`);
       assert.ok(!(await adminHas(BUCKET, n)));
     }
@@ -296,38 +310,74 @@ try {
       `other/${productId}/${id}.webp`,
     ];
     for (const n of bad) {
-      const { error } = await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" });
+      const { error } = await bucket(seller.client).upload(n, webp(), {
+        contentType: "image/webp",
+      });
       assert.ok(error, `expected an error for ${n}`);
     }
   });
   await test("INSERT: a double slash is normalised by the Storage API; only the valid name is stored", async () => {
     const id = randomUUID();
     const valid = `products/${productId}/${id}.webp`;
-    const { error } = await bucket(seller.client).upload(`products/${productId}//${id}.webp`, webp(), { contentType: "image/webp" });
+    const { error } = await bucket(seller.client).upload(
+      `products/${productId}//${id}.webp`,
+      webp(),
+      { contentType: "image/webp" },
+    );
     assert.ifError(error);
-    const { rows } = await db.query("select name from storage.objects where bucket_id = $1 and name like '%' || $2 || '%'", [BUCKET, id]);
-    assert.deepEqual(rows.map((r) => r.name), [valid], "stored under the single-slash name, which satisfies the path rule");
+    const { rows } = await db.query(
+      "select name from storage.objects where bucket_id = $1 and name like '%' || $2 || '%'",
+      [BUCKET, id],
+    );
+    assert.deepEqual(
+      rows.map((r) => r.name),
+      [valid],
+      "stored under the single-slash name, which satisfies the path rule",
+    );
     await bucket(seller.client).remove([valid]);
   });
   await test("INSERT: other buckets (store-assets, nonexistent) are rejected", async () => {
     const n = objName("products", productId);
     for (const b of ["store-assets", `no-such-bucket-${run}`]) {
-      const { error } = await seller.client.storage.from(b).upload(n, webp(), { contentType: "image/webp" });
+      const { error } = await seller.client.storage
+        .from(b)
+        .upload(n, webp(), { contentType: "image/webp" });
       assert.ok(error, `expected an error for bucket ${b}`);
     }
   });
   await test("INSERT: another seller cannot overwrite an existing object (upsert)", async () => {
     const n = objName("products", productId);
-    assert.ifError((await bucket(seller.client).upload(n, webp(64), { contentType: "image/webp" })).error);
-    const { error } = await bucket(sellerB.client).upload(n, webp(90), { contentType: "image/webp", upsert: true });
+    assert.ifError(
+      (
+        await bucket(seller.client).upload(n, webp(64), {
+          contentType: "image/webp",
+        })
+      ).error,
+    );
+    const { error } = await bucket(sellerB.client).upload(n, webp(90), {
+      contentType: "image/webp",
+      upsert: true,
+    });
     assert.ok(error, "expected an error");
-    assert.equal((await (await fetch(publicUrl(n))).arrayBuffer()).byteLength, 64, "content unchanged");
+    assert.equal(
+      (await (await fetch(publicUrl(n))).arrayBuffer()).byteLength,
+      64,
+      "content unchanged",
+    );
     await bucket(seller.client).remove([n]);
   });
   await test("INSERT: an upload without upsert onto an existing name fails", async () => {
     const n = objName("products", productId);
-    assert.ifError((await bucket(seller.client).upload(n, webp(64), { contentType: "image/webp" })).error);
-    const { error } = await bucket(seller.client).upload(n, webp(65), { contentType: "image/webp" });
+    assert.ifError(
+      (
+        await bucket(seller.client).upload(n, webp(64), {
+          contentType: "image/webp",
+        })
+      ).error,
+    );
+    const { error } = await bucket(seller.client).upload(n, webp(65), {
+      contentType: "image/webp",
+    });
     assert.ok(error, "expected a duplicate error");
     await bucket(seller.client).remove([n]);
   });
@@ -335,14 +385,30 @@ try {
   // ---- UPDATE-like operations: move and copy ----
   await test("UPDATE: move of a REFERENCED object is rejected and the object stays", async () => {
     const r = objName("variants", variantId);
-    assert.ifError((await bucket(seller.client).upload(r, webp(), { contentType: "image/webp" })).error);
-    assert.ifError((await seller.client.from("product_variants").update({ image_path: r }).eq("id", variantId)).error);
+    assert.ifError(
+      (
+        await bucket(seller.client).upload(r, webp(), {
+          contentType: "image/webp",
+        })
+      ).error,
+    );
+    assert.ifError(
+      (
+        await seller.client
+          .from("product_variants")
+          .update({ image_path: r })
+          .eq("id", variantId)
+      ).error,
+    );
     const dest = objName("variants", variantId);
     const { error } = await bucket(seller.client).move(r, dest);
     assert.ok(error, "expected an error");
     assert.ok(await adminHas(BUCKET, r), "source stays");
     assert.ok(!(await adminHas(BUCKET, dest)), "destination was not created");
-    await db.query("update public.product_variants set image_path = null where id = $1", [variantId]);
+    await db.query(
+      "update public.product_variants set image_path = null where id = $1",
+      [variantId],
+    );
     await bucket(seller.client).remove([r]);
   });
   await test("UPDATE: move of an unreferenced object is rejected too (objects are immutable)", async () => {
@@ -356,8 +422,15 @@ try {
       [objName("products", productId), "store-assets"],
       [`copy-${run}.webp`, undefined],
     ]) {
-      const { error } = await bucket(seller.client).copy(u1, dest, destBucket ? { destinationBucket: destBucket } : undefined);
-      assert.ok(error, `expected an error copying to ${destBucket ?? BUCKET}/${dest}`);
+      const { error } = await bucket(seller.client).copy(
+        u1,
+        dest,
+        destBucket ? { destinationBucket: destBucket } : undefined,
+      );
+      assert.ok(
+        error,
+        `expected an error copying to ${destBucket ?? BUCKET}/${dest}`,
+      );
     }
   });
 
@@ -374,19 +447,42 @@ try {
     await bucket(seller.client).remove([loose]);
     assert.ok(await adminHas(BUCKET, loose), "invalid-path object stays");
     await seller.client.storage.from("store-assets").remove([qr]);
-    assert.ok(await adminHas("store-assets", qr), "store-assets object stays (seller is not the owner)");
+    assert.ok(
+      await adminHas("store-assets", qr),
+      "store-assets object stays (seller is not the owner)",
+    );
     await seller.client.storage.from("store-assets").remove([u1]); // right name, wrong bucket
-    assert.ok(await adminHas(BUCKET, u1), "same name in the other bucket is not touched");
+    assert.ok(
+      await adminHas(BUCKET, u1),
+      "same name in the other bucket is not touched",
+    );
   });
   await test("DELETE: a mixed batch removes only the unreferenced objects", async () => {
     const ref = objName("products", productId);
     const free = objName("products", productId);
-    for (const n of [ref, free]) assert.ifError((await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" })).error);
-    assert.ifError((await seller.client.from("products").update({ image_path: ref }).eq("id", productId)).error);
+    for (const n of [ref, free])
+      assert.ifError(
+        (
+          await bucket(seller.client).upload(n, webp(), {
+            contentType: "image/webp",
+          })
+        ).error,
+      );
+    assert.ifError(
+      (
+        await seller.client
+          .from("products")
+          .update({ image_path: ref })
+          .eq("id", productId)
+      ).error,
+    );
     await bucket(seller.client).remove([ref, free]);
     assert.ok(await adminHas(BUCKET, ref), "referenced object stays");
     assert.ok(!(await adminHas(BUCKET, free)), "unreferenced object goes");
-    await db.query("update public.products set image_path = null where id = $1", [productId]);
+    await db.query(
+      "update public.products set image_path = null where id = $1",
+      [productId],
+    );
     await bucket(seller.client).remove([ref]);
     assert.ok(!(await adminHas(BUCKET, ref)), "once unreferenced it can go");
   });
@@ -397,7 +493,13 @@ try {
 
   // ---- SELECT / public read ----
   await test("SELECT: anonymous cannot list (root, product and variant folders, search)", async () => {
-    for (const prefix of ["", "products", "variants", `products/${productId}`, `variants/${variantId}`]) {
+    for (const prefix of [
+      "",
+      "products",
+      "variants",
+      `products/${productId}`,
+      `variants/${variantId}`,
+    ]) {
       const { data } = await bucket(anon).list(prefix);
       assert.deepEqual(data ?? [], [], `prefix '${prefix}'`);
     }
@@ -405,16 +507,31 @@ try {
     assert.deepEqual(data ?? [], []);
   });
   await test("SELECT: inactive seller (valid JWT) cannot list", async () => {
-    const { data } = await bucket(inactive.client).list(`variants/${variantId}`);
+    const { data } = await bucket(inactive.client).list(
+      `variants/${variantId}`,
+    );
     assert.deepEqual(data ?? [], []);
   });
   await test("SELECT: a public bucket serves a known name on the authenticated route too; anonymous cannot mint signed URLs", async () => {
     // Expected for a public bucket (same data as /public/). The private bucket must stay closed on every route.
     const n = objName("products", productId);
-    assert.ifError((await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" })).error);
+    assert.ifError(
+      (
+        await bucket(seller.client).upload(n, webp(), {
+          contentType: "image/webp",
+        })
+      ).error,
+    );
     const h = { apikey: env.ANON_KEY };
-    const viaAuth = await fetch(`${env.API_URL}/storage/v1/object/authenticated/${BUCKET}/${n}`, { headers: h });
-    assert.equal(viaAuth.status, 200, "public bucket: known name is readable (documented)");
+    const viaAuth = await fetch(
+      `${env.API_URL}/storage/v1/object/authenticated/${BUCKET}/${n}`,
+      { headers: h },
+    );
+    assert.equal(
+      viaAuth.status,
+      200,
+      "public bucket: known name is readable (documented)",
+    );
     const { error } = await bucket(anon).createSignedUrl(n, 60);
     assert.ok(error, "anonymous cannot mint a signed URL");
     await bucket(seller.client).remove([n]);
@@ -425,11 +542,21 @@ try {
   });
   await test("SELECT: bytes that are not an image are served with the declared image type only (informational)", async () => {
     const n = objName("products", productId);
-    const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");
-    assert.ifError((await bucket(seller.client).upload(n, html, { contentType: "image/webp" })).error);
+    const html = new TextEncoder().encode(
+      "<html><script>alert(1)</script></html>",
+    );
+    assert.ifError(
+      (
+        await bucket(seller.client).upload(n, html, {
+          contentType: "image/webp",
+        })
+      ).error,
+    );
     const r = await fetch(publicUrl(n));
     const ct = r.headers.get("content-type");
-    console.log(`     (served as content-type=${ct}; x-content-type-options=${r.headers.get("x-content-type-options")}; content-disposition=${r.headers.get("content-disposition")})`);
+    console.log(
+      `     (served as content-type=${ct}; x-content-type-options=${r.headers.get("x-content-type-options")}; content-disposition=${r.headers.get("content-disposition")})`,
+    );
     assert.equal(ct, "image/webp", "must not be served as text/html");
     await bucket(seller.client).remove([n]);
   });
@@ -438,27 +565,55 @@ try {
   await test("store-assets: anonymous cannot list or fetch; active seller can read; inactive cannot", async () => {
     const anonList = await anon.storage.from("store-assets").list();
     assert.deepEqual(anonList.data ?? [], []);
-    const pub = await fetch(`${env.API_URL}/storage/v1/object/public/store-assets/${qr}`);
-    assert.ok(pub.status === 400 || pub.status === 404, `public status ${pub.status}`);
-    const viaAuth = await fetch(`${env.API_URL}/storage/v1/object/authenticated/store-assets/${qr}`, { headers: { apikey: env.ANON_KEY } });
-    assert.ok(viaAuth.status === 400 || viaAuth.status === 404, `authenticated route status ${viaAuth.status}`);
+    const pub = await fetch(
+      `${env.API_URL}/storage/v1/object/public/store-assets/${qr}`,
+    );
+    assert.ok(
+      pub.status === 400 || pub.status === 404,
+      `public status ${pub.status}`,
+    );
+    const viaAuth = await fetch(
+      `${env.API_URL}/storage/v1/object/authenticated/store-assets/${qr}`,
+      { headers: { apikey: env.ANON_KEY } },
+    );
+    assert.ok(
+      viaAuth.status === 400 || viaAuth.status === 404,
+      `authenticated route status ${viaAuth.status}`,
+    );
     const sellerList = await seller.client.storage.from("store-assets").list();
-    assert.ok((sellerList.data ?? []).some((o) => o.name === qr), "active seller sees it (unchanged M2 rule)");
+    assert.ok(
+      (sellerList.data ?? []).some((o) => o.name === qr),
+      "active seller sees it (unchanged M2 rule)",
+    );
     const inactList = await inactive.client.storage.from("store-assets").list();
     assert.deepEqual(inactList.data ?? [], []);
   });
   await test("store-assets: owner can upload and delete; seller cannot upload (M2 behaviour unchanged)", async () => {
     const n = `qr-owner-${run}.webp`;
-    assert.ifError((await owner.client.storage.from("store-assets").upload(n, webp(), { contentType: "image/webp" })).error);
+    assert.ifError(
+      (
+        await owner.client.storage
+          .from("store-assets")
+          .upload(n, webp(), { contentType: "image/webp" })
+      ).error,
+    );
     extra.push(["store-assets", n]);
-    assert.ok((await seller.client.storage.from("store-assets").upload(`qr-s-${run}.webp`, webp(), { contentType: "image/webp" })).error);
+    assert.ok(
+      (
+        await seller.client.storage
+          .from("store-assets")
+          .upload(`qr-s-${run}.webp`, webp(), { contentType: "image/webp" })
+      ).error,
+    );
     await seller.client.storage.from("store-assets").remove([n]);
     assert.ok(await adminHas("store-assets", n), "seller cannot delete it");
     await owner.client.storage.from("store-assets").remove([n]);
     assert.ok(!(await adminHas("store-assets", n)), "owner can");
   });
   await test("store-assets: owner is NOT given extra reach into product-images paths it does not satisfy", async () => {
-    const { error } = await owner.client.storage.from(BUCKET).upload(`owner-loose-${run}.webp`, webp(), { contentType: "image/webp" });
+    const { error } = await owner.client.storage
+      .from(BUCKET)
+      .upload(`owner-loose-${run}.webp`, webp(), { contentType: "image/webp" });
     assert.ok(error, "path rules apply to everyone");
   });
 } finally {
@@ -474,9 +629,10 @@ try {
       "update public.product_variants set image_path = null where product_id = $1",
       [productId],
     );
-    await db.query("update public.products set image_path = null where id = $1", [
-      productId,
-    ]);
+    await db.query(
+      "update public.products set image_path = null where id = $1",
+      [productId],
+    );
     const { data } = await admin.storage
       .from(BUCKET)
       .list(`variants/${variantId}`);
@@ -487,9 +643,10 @@ try {
     await admin.storage
       .from(BUCKET)
       .remove((p.data ?? []).map((o) => `products/${productId}/${o.name}`));
-    await db.query("delete from public.product_variants where product_id = $1", [
-      productId,
-    ]);
+    await db.query(
+      "delete from public.product_variants where product_id = $1",
+      [productId],
+    );
     await db.query("delete from public.products where id = $1", [productId]);
     for (const id of userIds) {
       await db.query("delete from public.profiles where id = $1", [id]);

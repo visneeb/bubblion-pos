@@ -6,7 +6,9 @@ export function createBrowserImageIo(): ImageIo & { release: () => void } {
   let bitmap: ImageBitmap | null = null;
   return {
     async decode(file) {
-      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      bitmap = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+      });
       return { width: bitmap.width, height: bitmap.height };
     },
     async encode(w, h, type, quality) {

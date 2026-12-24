@@ -121,9 +121,9 @@ Local note (learned in this review): editing `config.jsonc` has no effect on a r
 ```bash
 npx --no-install supabase start
 npx --no-install supabase db reset      # migrations + seed.sql
-npx --no-install supabase test db       # pgTAP (246 assertions; run db reset first, the tests expect a clean seed)
+npx --no-install supabase test db       # pgTAP (256 assertions; run db reset first: 01 counts all profiles and fails on a used database)
 npm run db:test:concurrency             # two+ real connections (local URLs only)
-npm run db:test:storage                 # product-images through the real Storage API (18) + image replacement race (8 rounds); local only
+npm run db:test:storage                 # product-images through the real Storage API (41) + image replacement race (8 rounds); local only
 npm run check                           # lint, typecheck, vitest, build
 npm run verify:signup                   # signup + anonymous probe; reads .env.local ONLY (local stack)
 ```
@@ -147,7 +147,7 @@ select id from public.products p where is_active and not exists (select 1 from p
 
 ## 4. Product image orphans (M3b; manual, owner-run)
 
-Unreferenced objects in the `product-images` bucket can appear after a failed step or a tab closed mid-upload. They are harmless and small. There is **no automatic cleanup job**. The report is read-only. The query below was executed against the local database on 2026-12-23 and lists unreferenced objects correctly (it was run without the 24-hour margin there to see test leftovers). It has not been run on Staging or Production.
+Unreferenced objects in the `product-images` bucket can appear after a failed step or a tab closed mid-upload. They are harmless and small. There is **no automatic cleanup job**. The report is read-only. Local note (2026-12-24): the headless-Chrome verification script resets `image_path` with plain SQL between scenarios, so it leaves unreferenced files behind; that is a property of the script, not of the app. The query below was executed against the local database on 2026-12-23 and lists unreferenced objects correctly (it was run without the 24-hour margin there to see test leftovers). It has not been run on Staging or Production.
 
 ```sql
 -- Objects older than 24 hours that no product or variant references

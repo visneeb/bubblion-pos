@@ -60,7 +60,8 @@ export function ImageField({
     { image_path: savedPath },
     { image_path: inheritedPath },
   );
-  const usingInherited = !pending.preview && !savedPath && inheritedPath !== null;
+  const usingInherited =
+    !pending.preview && !savedPath && inheritedPath !== null;
   const dim = size === "lg" ? "size-24" : "size-20";
 
   function cancel() {
@@ -135,7 +136,9 @@ export function ImageField({
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm font-semibold">{label}</p>
         {usingInherited && (
-          <p className="text-xs text-muted-foreground">Using the product photo</p>
+          <p className="text-xs text-muted-foreground">
+            Using the product photo
+          </p>
         )}
         <input
           ref={input}
@@ -196,10 +199,15 @@ export function ImageField({
           )}
         </div>
         {!owner && pending.image && (
-          <p className="text-xs text-muted-foreground">Uploads when you save the product.</p>
+          <p className="text-xs text-muted-foreground">
+            Uploads when you save the product.
+          </p>
         )}
         {status && (
-          <p role="status" className="text-sm font-semibold text-muted-foreground">
+          <p
+            role="status"
+            className="text-sm font-semibold text-muted-foreground"
+          >
             {status}
           </p>
         )}
@@ -214,7 +222,11 @@ export function ImageField({
             {error && pending.image && (
               <>
                 {" "}
-                <button type="button" className="font-semibold underline" onClick={() => void save()}>
+                <button
+                  type="button"
+                  className="font-semibold underline"
+                  onClick={() => void save()}
+                >
                   Retry
                 </button>
               </>

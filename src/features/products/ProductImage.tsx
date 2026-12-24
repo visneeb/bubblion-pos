@@ -19,7 +19,8 @@ export function ProductImage({
   alt?: string;
   className?: string;
 }) {
-  const url = src ?? (path ? buildProductImageUrl(env.VITE_SUPABASE_URL, path) : null);
+  const url =
+    src ?? (path ? buildProductImageUrl(env.VITE_SUPABASE_URL, path) : null);
   // A missing or broken file falls back to the placeholder. Keyed by url so a new image gets a fresh attempt.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const box = cn(
@@ -28,7 +29,10 @@ export function ProductImage({
   );
   if (!url || failedUrl === url)
     return (
-      <div className={cn(box, "grid place-items-center text-muted-foreground")} data-placeholder>
+      <div
+        className={cn(box, "grid place-items-center text-muted-foreground")}
+        data-placeholder
+      >
         <ImageIcon className="size-1/3" aria-hidden />
       </div>
     );

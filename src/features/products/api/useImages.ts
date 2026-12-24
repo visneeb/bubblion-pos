@@ -48,9 +48,10 @@ async function casUpdate(
   expected: string | null,
 ): Promise<number> {
   const base = supabase.from(table).update({ image_path: next }).eq("id", id);
-  const { data, error } = await (expected === null
-    ? base.is("image_path", null)
-    : base.eq("image_path", expected)
+  const { data, error } = await (
+    expected === null
+      ? base.is("image_path", null)
+      : base.eq("image_path", expected)
   ).select("id");
   if (error) throw error;
   return data.length;
@@ -107,7 +108,12 @@ export function useAttachNewImages() {
     },
   ): Promise<{ failed: string[] }> => {
     const failed: string[] = [];
-    const attach = async (kind: ImageKind, id: string, image: PreparedImage, label: string) => {
+    const attach = async (
+      kind: ImageKind,
+      id: string,
+      image: PreparedImage,
+      label: string,
+    ) => {
       try {
         await saveImage({
           kind,
@@ -122,7 +128,8 @@ export function useAttachNewImages() {
         failed.push(label);
       }
     };
-    if (pending.product) await attach("product", productId, pending.product, "product photo");
+    if (pending.product)
+      await attach("product", productId, pending.product, "product photo");
     if (pending.variantsBySku.size > 0) {
       const { data } = await supabase
         .from("product_variants")

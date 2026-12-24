@@ -50,7 +50,10 @@ export function CreateProduct() {
   const attachImages = useAttachNewImages();
   const [productImage, setProductImage] = useState<PreparedImage | null>(null);
   const [attaching, setAttaching] = useState(false);
-  const onProductImage = useCallback((i: PreparedImage | null) => setProductImage(i), []);
+  const onProductImage = useCallback(
+    (i: PreparedImage | null) => setProductImage(i),
+    [],
+  );
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -110,7 +113,10 @@ export function CreateProduct() {
           if (productImage || variantsBySku.size > 0) {
             setAttaching(true);
             failed = (
-              await attachImages(res.product_id, { product: productImage, variantsBySku })
+              await attachImages(res.product_id, {
+                product: productImage,
+                variantsBySku,
+              })
             ).failed;
           }
           void navigate("/stock", {
@@ -176,7 +182,11 @@ export function CreateProduct() {
             </legend>
             <div className="grid grid-cols-2 gap-3">
               {kind === "multi" && (
-                <Field label="Variant name" error={rowErrors[i]?.name} className="col-span-2 sm:col-span-1">
+                <Field
+                  label="Variant name"
+                  error={rowErrors[i]?.name}
+                  className="col-span-2 sm:col-span-1"
+                >
                   <Input
                     value={r.name}
                     onChange={(e) => patchRow(i, { name: e.target.value })}
@@ -247,7 +257,11 @@ export function CreateProduct() {
         className="w-full sm:w-auto"
         disabled={!online || create.isPending || attaching}
       >
-        {attaching ? "Uploading photos…" : create.isPending ? "Saving…" : "Save product"}
+        {attaching
+          ? "Uploading photos…"
+          : create.isPending
+            ? "Saving…"
+            : "Save product"}
       </Button>
     </form>
   );

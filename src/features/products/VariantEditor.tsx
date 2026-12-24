@@ -74,7 +74,11 @@ export function VariantEditor({
       className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4"
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Field label="Variant name" error={errors.name} className="col-span-2 sm:col-span-1">
+        <Field
+          label="Variant name"
+          error={errors.name}
+          className="col-span-2 sm:col-span-1"
+        >
           <Input value={name} onChange={edit(setName)} autoComplete="off" />
         </Field>
         <Field label="SKU" error={errors.sku}>
