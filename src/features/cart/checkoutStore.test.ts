@@ -13,13 +13,20 @@ vi.mock("./api/checkout", () => ({ submitCheckout: vi.fn() }));
 const rpc = vi.mocked(submitCheckout);
 
 const mem = new Map<string, string>();
+// ok | throws (quota/blocked) | drops (setItem silently does nothing) | absent (no localStorage at all)
+let storage: "ok" | "throws" | "drops" | "absent" = "ok";
+const api = {
+  getItem: (k: string) => mem.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    if (storage === "throws")
+      throw new DOMException("quota", "QuotaExceededError");
+    if (storage !== "drops") mem.set(k, v);
+  },
+  removeItem: (k: string) => void mem.delete(k),
+};
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
-  value: {
-    getItem: (k: string) => mem.get(k) ?? null,
-    setItem: (k: string, v: string) => void mem.set(k, v),
-    removeItem: (k: string) => void mem.delete(k),
-  },
+  get: () => (storage === "absent" ? undefined : api),
 });
 
 const V1 = "00000000-0000-0000-0000-0000000000b1";
@@ -49,6 +56,7 @@ function bindAs(uid: string) {
   co().bind(uid);
 }
 beforeEach(() => {
+  storage = "ok";
   mem.clear();
   rpc.mockReset();
   co().bind(null);
@@ -230,7 +238,13 @@ describe("checkout lifecycle (cash)", () => {
 });
 
 describe("checkout lifecycle (PromptPay)", () => {
-  const qrAttempt = () => makeAttempt({ items: [{ variant_id: V1, quantity: 1 }], method: "promptpay_qr", cashReceived: 0, expectedTotal: 8500 });
+  const qrAttempt = () =>
+    makeAttempt({
+      items: [{ variant_id: V1, quantity: 1 }],
+      method: "promptpay_qr",
+      cashReceived: 0,
+      expectedTotal: 8500,
+    });
   it("choosing PromptPay creates nothing: no request, no saved attempt, cart still editable", () => {
     co().startQr();
     expect(co().phase.name).toBe("awaiting_qr");
@@ -247,12 +261,24 @@ describe("checkout lifecycle (PromptPay)", () => {
     co().submit(a, true);
     await flush();
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc.mock.calls[0]?.[0]).toMatchObject({ method: "promptpay_qr", cashReceived: 0, expectedTotal: 8500 });
-    expect(co().phase).toMatchObject({ name: "completed", receipt: { change_given_satang: null } });
+    expect(rpc.mock.calls[0]?.[0]).toMatchObject({
+      method: "promptpay_qr",
+      cashReceived: 0,
+      expectedTotal: 8500,
+    });
+    expect(co().phase).toMatchObject({
+      name: "completed",
+      receipt: { change_given_satang: null },
+    });
     expect(cart().lines).toEqual([]);
   });
   it("lost response: retry resends the same QR attempt and returns the original order", async () => {
-    const original: Receipt = { ...receipt, order_no: 30, change_given_satang: null, replayed: true };
+    const original: Receipt = {
+      ...receipt,
+      order_no: 30,
+      change_given_satang: null,
+      replayed: true,
+    };
     rpc.mockResolvedValueOnce(unknown).mockResolvedValueOnce(ok(original));
     const a = qrAttempt();
     co().startQr();
@@ -265,7 +291,9 @@ describe("checkout lifecycle (PromptPay)", () => {
     expect(co().phase).toEqual({ name: "completed", receipt: original });
   });
   it("a refused QR sale returns to a fresh attempt next time (new key)", async () => {
-    rpc.mockResolvedValueOnce({ kind: "rejected", code: "OUT_OF_STOCK" }).mockResolvedValueOnce(ok());
+    rpc
+      .mockResolvedValueOnce({ kind: "rejected", code: "OUT_OF_STOCK" })
+      .mockResolvedValueOnce(ok());
     const a = qrAttempt();
     co().startQr();
     co().submit(a, true);
@@ -281,6 +309,106 @@ describe("checkout lifecycle (PromptPay)", () => {
     co().submit(qrAttempt(), false);
     expect(rpc).not.toHaveBeenCalled();
     expect(co().phase.name).toBe("awaiting_qr");
+  });
+});
+
+describe("persistence failure: no attempt is sent unless it was saved first", () => {
+  it.each(["throws", "drops", "absent"] as const)(
+    "storage %s: cash submit sends nothing, phase and cart unchanged, error flagged",
+    async (mode) => {
+      storage = mode;
+      co().submit(mk(), true);
+      await flush();
+      expect(rpc).not.toHaveBeenCalled();
+      expect(co().phase.name).toBe("reviewing");
+      expect(co().storageError).toBe(true);
+      expect(cart().locked).toBe(false);
+      cart().add(V1);
+      expect(cart().lines[0]?.qty).toBe(2);
+    },
+  );
+  it.each(["throws", "drops", "absent"] as const)(
+    "storage %s: PromptPay confirm sends nothing and stays on the QR step",
+    async (mode) => {
+      co().startQr();
+      storage = mode;
+      co().submit(
+        makeAttempt({
+          items: [{ variant_id: V1, quantity: 1 }],
+          method: "promptpay_qr",
+          cashReceived: 0,
+          expectedTotal: 8500,
+        }),
+        true,
+      );
+      await flush();
+      expect(rpc).not.toHaveBeenCalled();
+      expect(co().phase.name).toBe("awaiting_qr");
+      expect(co().storageError).toBe(true);
+    },
+  );
+  it("after a failed save from a FAILED sale, the phase stays failed and nothing is sent", async () => {
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "INSUFFICIENT_CASH" });
+    co().submit(mk(5000), true);
+    await flush();
+    storage = "throws";
+    co().submit(mk(10000), true);
+    await flush();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(co().phase).toEqual({ name: "failed", code: "INSUFFICIENT_CASH" });
+    expect(co().storageError).toBe(true);
+  });
+  it("recoverable: once storage works again the same cart checks out normally and the flag clears", async () => {
+    storage = "throws";
+    co().submit(mk(), true);
+    expect(co().storageError).toBe(true);
+    storage = "ok";
+    rpc.mockResolvedValue(ok());
+    const a = mk();
+    co().submit(a, true);
+    await flush();
+    expect(co().storageError).toBe(false);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]?.[0]).toBe(a);
+    expect(co().phase.name).toBe("completed");
+  });
+  it("the attempt is on disk, byte for byte, BEFORE the request leaves", async () => {
+    let onDisk: string | null = null;
+    const a = mk();
+    rpc.mockImplementation(async () => {
+      onDisk = mem.get(savedKey("alice")) ?? null;
+      return ok();
+    });
+    co().submit(a, true);
+    expect(mem.get(savedKey("alice"))).toBe(JSON.stringify(a)); // already saved, synchronously, before any await
+    await flush();
+    expect(onDisk).toBe(JSON.stringify(a));
+  });
+  it("retry of an already-saved attempt still works if storage later breaks, with the same key and payload", async () => {
+    rpc
+      .mockResolvedValueOnce(unknown)
+      .mockResolvedValueOnce(ok({ ...receipt, replayed: true }));
+    const a = mk();
+    co().submit(a, true);
+    await flush();
+    storage = "throws";
+    co().retry(true);
+    await flush();
+    expect(rpc.mock.calls[1]?.[0]).toBe(a);
+    expect(co().phase).toMatchObject({
+      name: "completed",
+      receipt: { replayed: true },
+    });
+  });
+  it("a failed save does not leave a half-written attempt that a reload would resurrect as unconfirmed", () => {
+    storage = "drops";
+    co().submit(mk(), true);
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    co().bind(null);
+    cart().bind(null);
+    storage = "ok";
+    bindAs("alice");
+    expect(co().phase.name).toBe("reviewing");
   });
 });
 

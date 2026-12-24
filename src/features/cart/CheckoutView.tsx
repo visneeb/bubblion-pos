@@ -12,6 +12,7 @@ import {
   errorMessage,
   needsRefresh,
   suggestCash,
+  STORAGE_MESSAGE,
   UNCONFIRMED_MESSAGE,
   type Attempt,
   type PaymentMethod,
@@ -251,6 +252,7 @@ export function CheckoutView({
   onAcknowledge,
   onImageStatus,
   onReloadQr,
+  storageError = false,
 }: {
   phase: Phase;
   preview: PreviewState;
@@ -270,6 +272,8 @@ export function CheckoutView({
   onAcknowledge: (v: boolean) => void;
   onImageStatus: (s: QrImageStatus) => void;
   onReloadQr: () => void;
+  /** The last confirm was not sent because the sale could not be saved on this device. */
+  storageError?: boolean;
 }) {
   if (phase.name === "completed")
     return <Done receipt={phase.receipt} onNewSale={onNewSale} />;
@@ -313,6 +317,14 @@ export function CheckoutView({
             <p className="text-muted-foreground">Nothing was charged.</p>
           )}
         </div>
+      )}
+      {storageError && (
+        <p
+          role="alert"
+          className="rounded-md bg-destructive-container/30 p-3 text-sm font-medium"
+        >
+          {STORAGE_MESSAGE}
+        </p>
       )}
       <Lines preview={p} />
       <Total label="Total" amount={p.total_satang} />

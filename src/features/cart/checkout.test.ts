@@ -193,6 +193,19 @@ describe("CheckoutView: cash", () => {
   });
 });
 
+describe("CheckoutView: storage failure", () => {
+  it("shows a clear recoverable error and keeps the form usable", () => {
+    const html = view({ cash: "200", storageError: true });
+    expect(html).toContain("couldn’t save the sale");
+    expect(html).toContain("not sent and nothing was charged");
+    expect(html).toContain("try again");
+    expect(html).toContain("Complete cash sale");
+    expect(confirmDisabled(html)).toBe(false);
+  });
+  it("is absent normally", () =>
+    expect(view({ cash: "200" })).not.toContain("couldn’t save the sale"));
+});
+
 describe("CheckoutView: PromptPay", () => {
   const ready = { status: "ready", url: "https://signed.test/qr.png?token=t" };
   const qrView = (over: Record<string, unknown> = {}) =>

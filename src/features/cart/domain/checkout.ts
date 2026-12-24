@@ -290,5 +290,8 @@ export const errorMessage = (code: CheckoutErrorCode) => INFO[code].message;
 /** Stock/price/availability errors: reload the catalog and re-run the preview before another attempt. */
 export const needsRefresh = (code: CheckoutErrorCode) => INFO[code].refresh;
 
+export const STORAGE_MESSAGE =
+  "This device couldn’t save the sale, so it was not sent and nothing was charged. Free up browser storage or leave private browsing, then try again.";
+
 export const UNCONFIRMED_MESSAGE =
   "We couldn’t confirm whether this sale went through. Check again to find out; it will not charge twice. If your session expired, sign in again first: the sale is kept.";

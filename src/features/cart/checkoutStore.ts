@@ -26,18 +26,31 @@ function loadAttempt(uid: string): Attempt | null {
     return null;
   }
 }
-function saveAttempt(uid: string, a: Attempt | null) {
+/** Write-ahead save. True only if the exact bytes read back: a throwing, absent or silently dropping store all fail. */
+function saveAttempt(uid: string, a: Attempt): boolean {
   try {
-    if (a) globalThis.localStorage?.setItem(attemptKey(uid), JSON.stringify(a));
-    else globalThis.localStorage?.removeItem(attemptKey(uid));
+    const ls = globalThis.localStorage;
+    if (!ls) return false;
+    const raw = JSON.stringify(a);
+    ls.setItem(attemptKey(uid), raw);
+    return ls.getItem(attemptKey(uid)) === raw;
   } catch {
-    // shortcut: with storage blocked an unconfirmed sale survives only until reload; upgrade if sellers report it
+    return false;
+  }
+}
+function clearAttempt(uid: string) {
+  try {
+    globalThis.localStorage?.removeItem(attemptKey(uid));
+  } catch {
+    // shortcut: a stale saved attempt after a finished sale restores as "unconfirmed"; a retry just shows the real order. Upgrade if sellers see it.
   }
 }
 
 type CheckoutState = {
   ownerId: string | null;
   phase: Phase;
+  /** The last submit was NOT sent: the attempt could not be saved on this device. */
+  storageError: boolean;
   bind: (uid: string | null) => void;
   /** Start a NEW attempt (fresh key). Ignored unless the machine allows it. */
   submit: (attempt: Attempt, online: boolean) => void;
@@ -60,7 +73,6 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
   const dispatch = (e: Event) => setPhase(transition(get().phase, e));
 
   async function send(uid: string, attempt: Attempt) {
-    saveAttempt(uid, attempt); // write-ahead: if the response is lost the attempt is still on disk
     const outcome = await submitCheckout(attempt);
     const { ownerId, phase } = get();
     if (
@@ -73,16 +85,23 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
     if (outcome.kind === "rejected") {
       dispatch({ type: "REJECTED", code: outcome.code });
       // failed = proven not to exist; otherwise (a retry refused before the replay lookup) it stays saved
-      if (get().phase.name === "failed") saveAttempt(uid, null);
+      if (get().phase.name === "failed") clearAttempt(uid);
       return;
     }
-    saveAttempt(uid, null);
+    clearAttempt(uid);
     dispatch({ type: "RESOLVED", receipt: outcome.receipt });
     useCartStore.getState().clear(); // phase is completed, so the cart is unlocked again
   }
 
-  const start = (next: Phase, uid: string | null) => {
+  // A NEW attempt is sent only after it is saved (write-ahead): if the response is lost it must still be
+  // on disk. If saving fails nothing is sent and the phase does not move. A RETRY resends an attempt that
+  // was already saved (or restored from storage); blocking it would strand the seller in "unconfirmed",
+  // so it re-saves best effort and always sends the same attempt.
+  const start = (next: Phase, uid: string | null, isRetry: boolean) => {
     if (!uid || next.name !== "submitting" || next === get().phase) return;
+    const saved = saveAttempt(uid, next.attempt);
+    if (!saved && !isRetry) return set({ storageError: true });
+    set({ storageError: false });
     setPhase(next);
     void send(uid, next.attempt);
   };
@@ -90,27 +109,44 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
   return {
     ownerId: null,
     phase: { name: "reviewing" },
+    storageError: false,
     bind: (uid) => {
       if (get().ownerId === uid) return;
-      set({ ownerId: uid });
+      set({ ownerId: uid, storageError: false });
       setPhase(initialPhase(uid ? loadAttempt(uid) : null));
     },
     submit: (attempt, online) =>
       start(
         transition(get().phase, { type: "SUBMIT", attempt, online }),
         get().ownerId,
+        false,
       ),
     retry: (online) =>
-      start(transition(get().phase, { type: "RETRY", online }), get().ownerId),
+      start(
+        transition(get().phase, { type: "RETRY", online }),
+        get().ownerId,
+        true,
+      ),
     startQr: () => dispatch({ type: "START_QR" }),
     back: () => dispatch({ type: "BACK" }),
-    reset: () => dispatch({ type: "CART_CHANGED" }),
-    newSale: () => dispatch({ type: "NEW_SALE" }),
+    reset: () => {
+      set({ storageError: false });
+      dispatch({ type: "CART_CHANGED" });
+    },
+    newSale: () => {
+      set({ storageError: false });
+      dispatch({ type: "NEW_SALE" });
+    },
   };
 });
 
 /** The signed-in user's phase; "reviewing" unless the store is bound to this exact user. */
 export function useCheckout(uid: string) {
   const s = useCheckoutStore();
-  return { ...s, phase: s.ownerId === uid ? s.phase : initialPhase(null) };
+  const mine = s.ownerId === uid;
+  return {
+    ...s,
+    phase: mine ? s.phase : initialPhase(null),
+    storageError: mine && s.storageError,
+  };
 }

@@ -6,7 +6,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { previewCheckout, previewErrorMessage } from "./api/checkout";
 import { fetchPromptPayQr, QR_URL_TTL_S } from "./api/promptpay";
 import { CheckoutView, type PreviewState } from "./CheckoutView";
-import { useCheckout } from "./checkoutStore";
+import { useCheckout, useCheckoutStore } from "./checkoutStore";
 import type { CartLine } from "./domain/cart";
 import {
   canCharge,
@@ -32,7 +32,7 @@ export function CheckoutDialog({
   onOpen: () => void;
   onClose: () => void;
 }) {
-  const { phase, submit, retry, reset, newSale, startQr, back } =
+  const { phase, storageError, submit, retry, reset, newSale, startQr, back } =
     useCheckout(userId);
   const { lines } = useCart(userId);
   const online = useOnline();
@@ -63,7 +63,8 @@ export function CheckoutDialog({
       : q.data
         ? { status: "ready", preview: q.data }
         : { status: "loading" };
-  const total = preview.status === "ready" ? preview.preview.total_satang : null;
+  const total =
+    preview.status === "ready" ? preview.preview.total_satang : null;
 
   const qrQuery = usePromptPayQr(userId, live && method === "promptpay_qr");
   const qr: QrState = qrQuery.data
@@ -96,7 +97,8 @@ export function CheckoutDialog({
   function close() {
     if (phase.name === "failed" || phase.name === "awaiting_qr") reset();
     if (phase.name === "completed") newSale();
-    if (phase.name !== "completed" && phase.name !== "unconfirmed") resetInputs();
+    if (phase.name !== "completed" && phase.name !== "unconfirmed")
+      resetInputs();
     onClose();
   }
 
@@ -144,7 +146,9 @@ export function CheckoutDialog({
       }),
       online,
     );
-    setAckTotal(null); // consumed: after any outcome the seller must check the banking app again
+    // consumed once actually sent: after any outcome the seller must check the banking app again
+    if (useCheckoutStore.getState().phase.name === "submitting")
+      setAckTotal(null);
   }
 
   return (
@@ -177,6 +181,7 @@ export function CheckoutDialog({
         onAcknowledge={(v) => setAckTotal(v ? total : null)}
         onImageStatus={setQrImage}
         onReloadQr={reloadQr}
+        storageError={storageError}
       />
     </Dialog>
   );
