@@ -229,17 +229,17 @@ reset role;
 -- ================= owner =================
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 set local role authenticated;
-select lives_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'qr.png')$$, 'owner can upload the QR image');
-update public.settings set promptpay_qr_url = 'store-assets/qr.png';
-select is((select promptpay_qr_url from public.settings), 'store-assets/qr.png', 'owner can set the PromptPay QR');
+select lives_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp')$$, 'owner can upload the QR image');
+update public.settings set promptpay_qr_url = 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp';
+select is((select promptpay_qr_url from public.settings), 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp', 'owner can set the PromptPay QR');
 reset role;
 
 -- ================= seller reads / cannot touch what the owner set =================
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
 set local role authenticated;
-select is((select promptpay_qr_url from public.settings), 'store-assets/qr.png', 'seller can read the QR setting');
+select is((select promptpay_qr_url from public.settings), 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp', 'seller can read the QR setting');
 update public.settings set promptpay_qr_url = 'evil';
-select is((select promptpay_qr_url from public.settings), 'store-assets/qr.png', 'seller update of the QR setting changes nothing');
+select is((select promptpay_qr_url from public.settings), 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp', 'seller update of the QR setting changes nothing');
 select is((select count(*)::int from storage.objects where bucket_id = 'store-assets'), 1, 'seller can read the QR image');
 reset role;
 
@@ -271,7 +271,7 @@ set local role authenticated;
 select is(public.is_owner(), false, 'inactive owner is not an owner');
 update public.settings set promptpay_qr_url = 'by-inactive-owner';
 reset role;
-select is((select promptpay_qr_url from public.settings), 'store-assets/qr.png', 'inactive owner cannot change settings');
+select is((select promptpay_qr_url from public.settings), 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp', 'inactive owner cannot change settings');
 
 select * from finish();
 rollback;
