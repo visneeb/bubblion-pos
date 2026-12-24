@@ -27,7 +27,11 @@ export function ErrorNotice({
 }
 
 /** Shown while offline: every write in the catalog is disabled then (no offline queue). */
-export function OfflineNotice(): ReactNode {
+export function OfflineNotice({
+  message = "Offline. Changes are disabled until the connection is back.",
+}: {
+  message?: string;
+} = {}): ReactNode {
   const online = useOnline();
   if (online) return null;
   return (
@@ -35,8 +39,7 @@ export function OfflineNotice(): ReactNode {
       role="status"
       className="flex items-center gap-2 rounded-md bg-warning-container p-3 text-sm font-medium text-warning-container-foreground"
     >
-      <WifiOff className="size-4 shrink-0" aria-hidden /> Offline. Changes are
-      disabled until the connection is back.
+      <WifiOff className="size-4 shrink-0" aria-hidden /> {message}
     </p>
   );
 }
