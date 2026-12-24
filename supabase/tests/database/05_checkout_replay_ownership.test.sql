@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(10);
 
 -- Replay is keyed by client_request_id. It must also be scoped to the authenticated seller:
 -- the key being unguessable is not an authorization boundary.
@@ -21,13 +21,17 @@ select set_config('t.a_order', (public.checkout('c5000000-0000-0000-0000-0000000
 select is(current_setting('t.a_order')::jsonb ->> 'replayed', 'true', 'seller A: same-seller replay is still an idempotent replay');
 select is(current_setting('t.a_order')::jsonb ->> 'change_given_satang', '10000', 'seller A: replay returns the original order figures');
 
+-- repeated same-seller replays never create a second order
+select is((public.checkout('c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000) ->> 'order_no'),
+  (current_setting('t.a_order')::jsonb ->> 'order_no'), 'seller A: a further replay returns the same order number');
+
 -- ---------- seller B tries A's key ----------
 select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
 
 select throws_ok($$select public.checkout('c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000)$$,
-  null, null, 'seller B: replaying seller A''s key is refused');
+  null, 'VALIDATION', 'seller B: replaying seller A''s key is refused with the generic VALIDATION error (no order data in the message)');
 select throws_ok($$select public.checkout('c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'promptpay_qr', 0, 30000)$$,
-  null, null, 'seller B: refused with a different payload too');
+  null, 'VALIDATION', 'seller B: refused with a different payload too');
 
 -- nothing leaked, nothing created, nothing deducted
 reset role;
