@@ -2,6 +2,7 @@ import { LogOut } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Profile } from "@/features/auth/api/useProfile";
 import { useSignOut } from "@/features/auth/api/useSignOut";
+import { SettingsMenuItem } from "@/features/settings";
 import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 import { menuItem, menuPanel } from "@/shared/ui/menuStyles";
@@ -87,6 +88,10 @@ export function AccountMenu({ profile }: { profile: Profile }) {
               {profile.role === "owner" ? "Owner" : "Seller"}
             </span>
           </div>
+          <SettingsMenuItem
+            profile={profile}
+            onNavigate={() => setOpen(false)}
+          />
           <button
             type="button"
             role="menuitem"

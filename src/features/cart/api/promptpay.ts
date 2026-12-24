@@ -11,6 +11,16 @@ export type QrResult =
   | { kind: "invalid" }
   | { kind: "ready"; url: string };
 
+/** Signs a stored QR path for QR_URL_TTL_S. Throws on failure; never returns a guessed URL. */
+export async function signQrPath(path: string): Promise<string> {
+  const signed = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(path, QR_URL_TTL_S);
+  if (signed.error || !signed.data?.signedUrl)
+    throw signed.error ?? new Error("No signed URL");
+  return signed.data.signedUrl;
+}
+
 /** Reads the configured QR path and signs it. Throws on any lookup/signing failure; never invents a QR. */
 export async function fetchPromptPayQr(): Promise<QrResult> {
   const { data, error } = await supabase
@@ -20,10 +30,5 @@ export async function fetchPromptPayQr(): Promise<QrResult> {
   if (error) throw error;
   const p = qrPath(data?.promptpay_qr_url ?? null);
   if (p.kind !== "path") return p;
-  const signed = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrl(p.path, QR_URL_TTL_S);
-  if (signed.error || !signed.data?.signedUrl)
-    throw signed.error ?? new Error("No signed URL");
-  return { kind: "ready", url: signed.data.signedUrl };
+  return { kind: "ready", url: await signQrPath(p.path) };
 }
