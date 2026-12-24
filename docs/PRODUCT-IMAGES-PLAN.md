@@ -1,6 +1,6 @@
 # M3b: product and variant images (plan, revision 2, 2026-12-23)
 
-Status: **Built and verified locally; closed locally 2026-12-24** (closeout in section 17; first results and deviations in section 16). Not on Cloud. Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
+Status: **Completed — Locally Verified** (2026-12-24). Local environment only; Cloud, Staging and Production are **not** verified and nothing was deployed. Closeout in section 17; first results and deviations in section 16. Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
 
 The roadmap lives in `ARCHITECTURE.md` section 11 (there is no separate roadmap file). M3b sits between M3 and M4.
 
@@ -523,3 +523,27 @@ Left behind by the browser run: 3 objects in `product-images`, 1 of them an unre
 **Acceptance criteria: all met.** Storage negative controls pass; referenced-delete protection holds for products and variants; `store-assets` unchanged; types match the schema; M2 and M3 tests pass (pgTAP 01 now 27/27, concurrency 13/13); deviations documented with decisions; every applicable local test has a recorded result; docs consistent; no Cloud or Production change.
 
 Still **not** tested: Cloud/Staging (A4, A5b unrun), real phones and cameras, iOS HEIC, real Safari WebP encoding, light mode, screen readers, a tab closed mid-upload.
+
+### 17.8 Ordered final run and corrections (2026-12-24, local only)
+
+**Order of events (stated plainly).** The `db reset` ran before the formal pre-reset inspection requested in the follow-up brief, because that brief arrived after the reset. The inspection was done afterwards and then the whole sequence was **repeated from a second reset** so the evidence follows the intended order: reset, database and API suites, then seed users, then the browser script.
+
+**Git inspection.** The CLI is not linked to any project (`supabase/.temp` has no project-ref, `supabase projects list` needs a login that was not used) and the active stack is `127.0.0.1:54321/54322`. The staged and reformatted files seen earlier have since been committed **by you** (`65a7102`, `5278b07`, `8ec8f1f`); the working tree was clean when this run started. The three files: `image-race.mjs` differs from its parent only in formatting; `checkout-race.mjs` differs only in formatting plus removal of two unnecessary backslash escapes inside a string (the checkout concurrency suite passes against it); `index.html` has a one-line favicon path change (`/public/logo.png` to `/logo.png`), unrelated to M3b. I changed none of them.
+
+**Correction to 17.7.** pgTAP `01_pos` test 1 counts every profile in the database, so it passes only with **no seeded accounts**. The 256/256 in 17.7 was true because it ran before the users were seeded; it fails (255/256) once the four browser-test users exist. This is a precondition of the old test, not a regression. The run order below respects it, and `OPERATIONS.md` now says so.
+
+| Step (second reset, clean database) | Result |
+|---|---|
+| `supabase db reset` | four migrations and seed applied; 0 users, 0 image objects |
+| `supabase test db` | **256/256** (01: 27, 02: 97, 03: 72, 04: 60) |
+| `npm run db:test:storage` | **41/41** Storage API tests; image replacement race **8/8 rounds** |
+| `npm run db:test:concurrency` | **6/6** checkout, **7/7** catalog |
+| seed the four local users, start own dev server on 5199 | done; server stopped afterwards |
+| headless Chrome `img.mjs` | **36/36** (assertions inspected, listed in 17.7) |
+| `npm run check` (same session, after the first reset and again with the leftover data) | **18 files, 132 tests**, lint, typecheck, build clean |
+
+**Browser coverage limits.** The script checks overflow at 390 px only (it runs the page at 820 px width otherwise); **360 px and light mode were not exercised** and are not claimed. Replace is covered by the Storage and race tests and the unit tests, and by the retry scenario in the browser.
+
+**Residual risks (unchanged, none was resolved):** Cloud and Production untested; real phones and iOS HEIC untested; Safari WebP encoding covered only by a stubbed-encoder unit test; closing a tab during upload can leave an orphan; a seller can upload arbitrary bytes up to 1 MiB labelled as an image (R17, R20); server-side dimension validation deferred (no Edge Function); no `nosniff` header was observed on the local stack; no automatic orphan cleanup (the browser script itself leaves one orphan, 1 of 3 objects, after a run).
+
+**Acceptance criteria:** all met. **M3b is **Completed — Locally Verified** (2026-12-24).** No Cloud or Production access, no deployment, and no commit or staging by me; the commits listed above are yours.

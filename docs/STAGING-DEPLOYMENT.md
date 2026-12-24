@@ -68,7 +68,7 @@ Separate from A5. Do **not** change the A5 checks: `store-assets` stays private 
 - [ ] `store-assets` re-check after the M3b migration: anonymous list, public route and `/object/authenticated/` route all return nothing or 400/404.
 - [ ] Note: for this public bucket `/object/authenticated/product-images/<known path>` also serves a known name to anonymous callers (same as the public route). That is expected, not a failure.
 - [ ] Test objects created here are deleted afterwards through the Storage API (unreferenced ones only).
-- [ ] A4 expects four migrations (`20260101000300_product_images.sql` is the fourth). The same checks pass locally (41 Storage API tests, pgTAP 04: 60 assertions, closeout 2026-12-24); **none of this has been run on Staging or Production.**
+- [ ] A4 expects four migrations (`20260101000300_product_images.sql` is the fourth). The same checks pass locally (41 Storage API tests, pgTAP 04: 60 assertions, closeout 2026-12-24); **none of this has been run on Staging or Production** (M3b is Completed — Locally Verified only).
 
 ### A6. RLS, grants and function permissions (read-only SQL in SQL Editor)
 Run the same assertions as the local pgTAP structural checks. Paste the results in the log.

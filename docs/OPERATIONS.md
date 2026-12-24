@@ -121,7 +121,7 @@ Local note (learned in this review): editing `config.jsonc` has no effect on a r
 ```bash
 npx --no-install supabase start
 npx --no-install supabase db reset      # migrations + seed.sql
-npx --no-install supabase test db       # pgTAP (256 assertions; run db reset first: 01 counts all profiles and fails on a used database)
+npx --no-install supabase test db       # pgTAP (256 assertions; run right after db reset and BEFORE seeding users: 01 counts all profiles and fails with any seeded account)
 npm run db:test:concurrency             # two+ real connections (local URLs only)
 npm run db:test:storage                 # product-images through the real Storage API (41) + image replacement race (8 rounds); local only
 npm run check                           # lint, typecheck, vitest, build

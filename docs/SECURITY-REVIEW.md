@@ -79,7 +79,7 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 
 ## M3b review (2026-12-23, local only)
 
-Built and **verified locally, closed 2026-12-24** (closeout below). First run 2026-12-23: pgTAP 246, Storage API 18/18, image race 8/8, browser 36/36; all reproduced or exceeded on 2026-12-24. Not on Cloud. Existing decisions above stay in force; `store-assets` is unchanged.
+**Completed — Locally Verified** (2026-12-24, local only) (closeout below). First run 2026-12-23: pgTAP 246, Storage API 18/18, image race 8/8, browser 36/36; all reproduced or exceeded on 2026-12-24. Not on Cloud. Existing decisions above stay in force; `store-assets` is unchanged.
 
 - **New bucket `product-images`:** public read, writes by active sellers only, 1 MiB, webp/jpeg. Insert and delete are restricted to `products/<existing id>/` and `variants/<existing id>/` paths. **No UPDATE policy**, objects are immutable (new UUID per upload). Delete is refused by policy while a product or variant row references the path. Anonymous users can read a known URL but cannot list, upload or delete.
 - **R16 Public product photos.** Anyone with an exact URL can view a photo. Names are random UUIDs and listing is blocked. Accepted because photos are merchandise images; nothing sensitive may be stored in this bucket. Reversible to a private bucket with signed URLs.
@@ -104,4 +104,4 @@ Full detail and the mutation table: `PRODUCT-IMAGES-PLAN.md` section 17. Nothing
 - **R20 Public bucket serves what was uploaded.** Any bytes up to 1 MiB declared as `image/webp` or `image/jpeg` are accepted (same cause as R17) and are served with that content type. `x-content-type-options` was not observed on the local stack. A browser will not run such a file as a page because of the declared image type; accepted for the MVP, reassess if the bucket ever holds anything else. A public bucket also serves a known name through `/object/authenticated/`; that is the same data as the public route.
 - **Observed behaviour, not a defect:** the Storage API collapses `//` to `/` before policy evaluation; the stored name is the valid one.
 - **Types:** `database.types.ts` is identical to generator output apart from formatting; six lines differ from HEAD, all `image_path`.
-- **Final run after the approved `db reset`:** pgTAP 256/256, Storage API 41/41, race 8/8, concurrency 13/13, Vitest 132, browser 36/36. The earlier one-assertion failure in 01 was leftover local data, as expected.
+- **Final run after the approved `db reset`:** pgTAP 256/256, Storage API 41/41, race 8/8, concurrency 13/13, Vitest 132, browser 36/36. The earlier one-assertion failure in 01 was local data (it needs a database with no seeded users). Reproduced in order on a second clean reset the same day. Residual risks listed in `PRODUCT-IMAGES-PLAN.md` 17.8 stay open.
