@@ -10,6 +10,7 @@ import { Input } from "@/shared/ui/Input";
 import { StockBadge } from "@/shared/ui/StockBadge";
 import { useSetVariantActive, useUpdateVariant } from "./api/useCatalog";
 import type { CatalogVariant } from "./domain/catalog";
+import { ImageField } from "./ImageField";
 import {
   parseForm,
   variantFieldsSchema,
@@ -20,9 +21,11 @@ import {
 export function VariantEditor({
   variant,
   productName,
+  productImagePath,
 }: {
   variant: CatalogVariant;
   productName: string;
+  productImagePath: string | null;
 }) {
   const online = useOnline();
   const { openAdjust, openHistory } = useInventoryActions();
@@ -91,6 +94,13 @@ export function VariantEditor({
           />
         </Field>
       </div>
+      <ImageField
+        label={`Photo for ${variant.name}`}
+        owner={{ kind: "variant", id: variant.id }}
+        savedPath={variant.image_path}
+        inheritedPath={productImagePath}
+        size="sm"
+      />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">Stock</span>
         <StockBadge stock={variant.stock} />

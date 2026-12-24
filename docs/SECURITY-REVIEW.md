@@ -77,9 +77,9 @@ Proven by the concurrency suite: stock 1 / two sellers → exactly one success, 
 - **R15 Last-write-wins** on product/variant edits (no optimistic lock), as already documented in ARCHITECTURE section 10.
 - **Low-stock threshold:** the app uses 3. `dashboard_summary.low_stock` still uses 5. Must be changed to 3 before M7 (tracked in the M7 roadmap row).
 
-## M3b plan review (2026-12-23, planning only, nothing implemented)
+## M3b review (2026-12-23, local only)
 
-Applies once the product-images migration exists. Existing decisions above stay in force; `store-assets` is unchanged.
+Implemented and tested locally (pgTAP 246, Storage API 18/18, image race 8/8, browser 36/36). Not on Cloud. Existing decisions above stay in force; `store-assets` is unchanged.
 
 - **New bucket `product-images`:** public read, writes by active sellers only, 1 MiB, webp/jpeg. Insert and delete are restricted to `products/<existing id>/` and `variants/<existing id>/` paths. **No UPDATE policy**, objects are immutable (new UUID per upload). Delete is refused by policy while a product or variant row references the path. Anonymous users can read a known URL but cannot list, upload or delete.
 - **R16 Public product photos.** Anyone with an exact URL can view a photo. Names are random UUIDs and listing is blocked. Accepted because photos are merchandise images; nothing sensitive may be stored in this bucket. Reversible to a private bucket with signed URLs.
@@ -87,4 +87,7 @@ Applies once the product-images migration exists. Existing decisions above stay 
 - **R18 Orphaned objects.** Failed steps, a failed old-file delete, or a tab closed mid-upload can leave unreferenced objects. They never break references (the row is changed first). There is no automatic cleanup job; a manual report and cleanup procedure is in `OPERATIONS.md`.
 - **R19 Upload cancellation race.** A late upload response must not attach an image after the user cancelled. Mitigation by design: cancellation token, commit point at "Saving", delete-on-late-completion; to be proven by the planned race and concurrency tests. Not yet tested.
 - **Least privilege:** UPDATE on one new column per table, INSERT/DELETE on one bucket under path rules. No service-role key, no client-submitted actor. Concurrent replacement uses compare-and-set on `image_path`.
-- **Status:** none of the above is implemented or tested yet.
+- **Found by the new pgTAP tests:** inside the storage policies, a bare `name` resolved to `products.name` / `product_variants.name` (the table in the subquery), so the insert policy raised a uuid cast error and the delete policy compared the wrong column and would never have matched. Fixed by writing `objects.name` everywhere in the subqueries; the delete-protection tests now prove referenced files are kept.
+- **Note:** plain SQL deletes on `storage.objects` are blocked by `storage.protect_delete`; only the Storage API deletes. pgTAP sets the API's own session flag for its delete cases; the Storage API script tests the real path.
+- **R19 status:** the cancel-before-save and late-upload cases are covered by unit tests and by a headless-Chrome run that holds the upload request, cancels, releases it, and confirms no `image_path` change and the object was deleted. Concurrent replacement: 8/8 rounds, one winner each.
+- **Not tested:** Cloud (Staging checklist A5b not run), real phones, a tab closed mid-upload (orphan is possible, see the report in `OPERATIONS.md`).

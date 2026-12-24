@@ -197,7 +197,7 @@ Account menu: the signed-in seller card moved out of Home into an **Account** it
 
 GSAP (`gsap` + `@gsap/react`) drives meaningful motion only: nav icon crossfade with a pop on the filled icon (`NavBar.tsx`), enter animations for Select, Dropdown, Account menu and Dialog, a short fade per route (`AppShell.tsx`) and a rise-in for product cards. They share `src/shared/hooks/useEnter.ts` (0.22s, `power2.out`, `clearProps` so no inline styles stay). Enter only: exit animations would need delayed unmounting. Reduced motion skips them. Hover, focus and colour changes, chevron flips and the nav tab colour stay on CSS transitions on purpose.
 
-## Product and variant images: ImageField (M3b, approved, not built)
+## Product and variant images: ImageField (M3b, built and verified locally 2026-12-23)
 
 Behaviour is specified in `PRODUCT-IMAGES-PLAN.md`; this section is the visual and interaction contract, in the existing Lavender Dream style (rounded surfaces, glass cards, pill buttons, 44 to 48px targets).
 
@@ -210,3 +210,4 @@ Behaviour is specified in `PRODUCT-IMAGES-PLAN.md`; this section is the visual a
 - **Offline:** all controls disabled with the existing offline notice; no queue.
 - **Fallback display:** a variant shows its own photo, else the product photo, else the placeholder. Decided by one domain function, never by components.
 - **Motion:** the existing GSAP enter animation is reused; no new motion.
+- **As built:** photo boxes have a hairline `border-border/40` so the placeholder stays visible on dark cards; product photo box 96px, variant photo box 80px. A variant without its own photo shows the product photo dimmed with "Using the product photo". The create form only has local pickers ("Uploads when you save the product"). Adding a variant does not offer a photo; add it from that variant's row right after (deviation from the plan, see `PRODUCT-IMAGES-PLAN.md` section 16).

@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useCategories } from "@/features/categories";
 import { useOnline } from "@/shared/hooks/useOnline";
@@ -10,6 +10,9 @@ import { Input } from "@/shared/ui/Input";
 import { ErrorNotice, OfflineNotice } from "@/shared/ui/Notice";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useCreateProduct } from "./api/useCatalog";
+import { useAttachNewImages } from "./api/useImages";
+import type { PreparedImage } from "./domain/imageProcessing";
+import { ImageField } from "./ImageField";
 import { categoryOptions } from "./domain/catalog";
 import {
   duplicateSkuIndexes,
@@ -21,8 +24,22 @@ import {
 } from "./domain/forms";
 import { ProductFields } from "./ProductFields";
 
-type Row = { name: string; sku: string; price: string; stock: string };
-const emptyRow = (): Row => ({ name: "", sku: "", price: "", stock: "0" });
+type Row = {
+  key: string;
+  name: string;
+  sku: string;
+  price: string;
+  stock: string;
+  image: PreparedImage | null;
+};
+const emptyRow = (): Row => ({
+  key: crypto.randomUUID(),
+  name: "",
+  sku: "",
+  price: "",
+  stock: "0",
+  image: null,
+});
 type Kind = "simple" | "multi";
 
 export function CreateProduct() {
@@ -30,6 +47,10 @@ export function CreateProduct() {
   const online = useOnline();
   const categories = useCategories();
   const create = useCreateProduct();
+  const attachImages = useAttachNewImages();
+  const [productImage, setProductImage] = useState<PreparedImage | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const onProductImage = useCallback((i: PreparedImage | null) => setProductImage(i), []);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -74,13 +95,32 @@ export function CreateProduct() {
       if (!p.ok) return;
       variants.push(p.value);
     }
+    // Photos picked here are only local previews until the product exists; then they are uploaded one by one.
+    const variantsBySku = new Map<string, PreparedImage>();
+    if (kind === "multi")
+      visibleRows.forEach((r, i) => {
+        const v = variants[i];
+        if (r.image && v) variantsBySku.set(v.sku, r.image);
+      });
     create.mutate(
       { product: product.value, variants },
       {
-        onSuccess: () =>
+        onSuccess: async (res) => {
+          let failed: string[] = [];
+          if (productImage || variantsBySku.size > 0) {
+            setAttaching(true);
+            failed = (
+              await attachImages(res.product_id, { product: productImage, variantsBySku })
+            ).failed;
+          }
           void navigate("/stock", {
-            state: { notice: `Created ${product.value.name}` },
-          }),
+            state: {
+              notice: failed.length
+                ? `Created ${product.value.name}. Could not upload: ${failed.join(", ")}. Add it from Edit.`
+                : `Created ${product.value.name}`,
+            },
+          });
+        },
         onError: (err) => setSubmitError(catalogErrorMessage(err)),
       },
     );
@@ -103,6 +143,11 @@ export function CreateProduct() {
         }}
       />
 
+      <section className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4">
+        <h2 className="text-lg font-bold">Product photo</h2>
+        <ImageField label="Product photo" onPendingChange={onProductImage} />
+      </section>
+
       <section className="shadow-ambient space-y-4 rounded-lg border border-border/40 bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -123,7 +168,7 @@ export function CreateProduct() {
         </div>
         {visibleRows.map((r, i) => (
           <fieldset
-            key={i}
+            key={r.key}
             className="space-y-3 rounded-md border border-border/40 p-3"
           >
             <legend className="px-1 text-sm font-semibold">
@@ -169,6 +214,13 @@ export function CreateProduct() {
                 />
               </Field>
             </div>
+            {kind === "multi" && (
+              <ImageField
+                label={`Photo for variant ${i + 1}`}
+                onPendingChange={(img) => patchRow(i, { image: img })}
+                size="sm"
+              />
+            )}
             {kind === "multi" && rows.length > 1 && (
               <Button
                 variant="secondary"
@@ -193,9 +245,9 @@ export function CreateProduct() {
       <Button
         type="submit"
         className="w-full sm:w-auto"
-        disabled={!online || create.isPending}
+        disabled={!online || create.isPending || attaching}
       >
-        {create.isPending ? "Saving…" : "Save product"}
+        {attaching ? "Uploading photos…" : create.isPending ? "Saving…" : "Save product"}
       </Button>
     </form>
   );

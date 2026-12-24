@@ -41,7 +41,7 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 
 ### A4. Migration deployment
 - [ ] `npx supabase link --project-ref <staging-ref>`
-- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql` and `20260101000200_catalog_integrity.sql`, nothing else.
+- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql`, `20260101000200_catalog_integrity.sql` and `20260101000300_product_images.sql`, nothing else.
 - [ ] `npx supabase db push`
 - [ ] `npx supabase migration list` shows all three applied, local = remote.
 - [ ] Confirm `seed.sql` was not applied: `select count(*) from public.products;` = 0 (read-only SQL Editor query).
@@ -53,7 +53,7 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 - [ ] Upload a 3 MiB file and a `.gif` as owner via the Storage API/Dashboard: both rejected (R4: limits are enforced by the Storage API, so test through it, not SQL).
 - [ ] Anon request to `/storage/v1/object/public/store-assets/<any>` returns 400/404, not a file.
 
-### A5b. Storage: `product-images` bucket (only once M3b is built and its migration exists)
+### A5b. Storage: `product-images` bucket (M3b migration exists locally; nothing below has been run on Cloud)
 Separate from A5. Do **not** change the A5 checks: `store-assets` stays private and anonymous access to it must keep returning 400/404.
 - [ ] Bucket `product-images` exists, **public = true**, limit 1 MiB, MIME `image/webp` and `image/jpeg` (verify in Dashboard; limits are enforced by the Storage API, test through it).
 - [ ] Storage → Policies for `product-images`: INSERT and DELETE for active sellers with path rules; SELECT for active sellers; **no UPDATE policy**.
@@ -65,7 +65,7 @@ Separate from A5. Do **not** change the A5 checks: `store-assets` stays private 
 - [ ] Seller delete of an object referenced by a product or variant: rejected; delete of an unreferenced object: allowed.
 - [ ] Inactive seller upload and delete: rejected.
 - [ ] Test objects created here are deleted afterwards through the Storage API (unreferenced ones only).
-- [ ] Note for A4: it expects three migrations today. When M3b is built the expected list becomes four (adds `20260101000300_product_images.sql`); update A4 at that time.
+- [ ] A4 now expects four migrations (M3b migration `20260101000300_product_images.sql` exists locally). None of this has been run on Staging.
 
 ### A6. RLS, grants and function permissions (read-only SQL in SQL Editor)
 Run the same assertions as the local pgTAP structural checks. Paste the results in the log.

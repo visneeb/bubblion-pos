@@ -6,6 +6,8 @@ import { formatBaht } from "@/shared/lib/money";
 import { Button } from "@/shared/ui/Button";
 import { LinkButton } from "@/shared/ui/LinkButton";
 import { StockBadge } from "@/shared/ui/StockBadge";
+import { effectiveImagePath } from "./domain/image";
+import { ProductImage } from "./ProductImage";
 import {
   formatPriceRange,
   summarizeProduct,
@@ -32,7 +34,12 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
       ref={card}
       className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <ProductImage
+          path={product.image_path}
+          alt={product.image_path ? `${product.name} photo` : ""}
+          className="size-14 sm:size-16"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-lg font-bold">{product.name}</h2>
             {!product.is_active && <Tag>Inactive</Tag>}
@@ -65,7 +72,12 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
             className="space-y-3 py-3 sm:flex sm:items-center sm:justify-between sm:gap-3 sm:space-y-0"
           >
             <div className="flex min-w-0 items-start justify-between gap-3">
-              <div className="min-w-0">
+              <ProductImage
+                path={effectiveImagePath(v, product)}
+                alt={effectiveImagePath(v, product) ? `${product.name} ${v.name} photo` : ""}
+                className="size-12"
+              />
+              <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {v.name} {!v.is_active && <Tag>Inactive</Tag>}
                 </p>

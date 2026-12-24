@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { categoryOptions, filterProducts, formatPriceRange, statusCounts, summarizeProduct, type CatalogProduct, type CatalogVariant } from './catalog'
 
-const v = (over: Partial<CatalogVariant> = {}): CatalogVariant => ({ id: 'v', name: 'Default', sku: 'SKU-1', price_satang: 10000, stock: 5, is_active: true, ...over })
+const v = (over: Partial<CatalogVariant> = {}): CatalogVariant => ({ id: 'v', name: 'Default', sku: 'SKU-1', price_satang: 10000, stock: 5, is_active: true, image_path: null, ...over })
 const p = (over: Partial<CatalogProduct> = {}): CatalogProduct => ({
-  id: 'p', name: 'Starlight Pin', description: null, is_active: true, category_id: null, category: null, variants: [v()], ...over,
+  id: 'p', name: 'Starlight Pin', description: null, is_active: true, category_id: null, image_path: null, category: null, variants: [v()], ...over,
 })
 
 describe('summarizeProduct', () => {

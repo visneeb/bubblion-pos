@@ -14,6 +14,9 @@ const BY_CODE: Record<string, string> = {
   CATEGORY_INACTIVE: "That category is inactive. Pick an active category.",
   STOCK_NOT_SET:
     "The variant was created, but its starting stock was not set. Use Adjust to add it.",
+  IMAGE_CHANGED:
+    "This image was changed by someone else. Reload and try again.",
+  UPLOAD_FAILED: "The photo could not be uploaded. Check the connection and try again.",
   NOT_SAVED:
     "Nothing was saved. The item may have been removed or you may not have access.",
 };

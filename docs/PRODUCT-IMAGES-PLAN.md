@@ -1,6 +1,6 @@
 # M3b: product and variant images (plan, revision 2, 2026-12-23)
 
-Status: **approved, not implemented.** Revision 2 records your review of revision 1 (six decisions, three extra requirements). No code, migration or config has been written. Nothing touches Supabase Cloud or Production. Implementation starts only after your explicit go-ahead.
+Status: **built and verified locally on 2026-12-23** (results and deviations in section 16). Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
 
 The roadmap lives in `ARCHITECTURE.md` section 11 (there is no separate roadmap file). M3b sits between M3 and M4.
 
@@ -364,3 +364,34 @@ None blocking. Items to confirm during implementation:
 1. `docs/development-roadmap.md` does not exist; the roadmap is `ARCHITECTURE.md` section 11 and was updated there instead of creating a duplicate file.
 2. `STAGING-DEPLOYMENT.md` A4 currently expects three migrations; it becomes four when M3b is built. The new bucket checks are added as A5b now, and A4 is to be updated when the migration exists.
 3. The orphan-report SQL in `OPERATIONS.md` is a draft until it has been executed against the local database in step 12.
+
+## 16. Results (local only, 2026-12-23)
+
+Everything ran against the local stack. Nothing was run on Cloud, Staging or Production.
+
+**Executed and passed**
+
+| Check | Result |
+|---|---|
+| `supabase db reset` with the new migration `20260101000300_product_images.sql` | applied |
+| pgTAP (`supabase test db`) | **246/246** (01: 27, 02: 97, 03: 72, 04 new: 50) |
+| Storage API script (`npm run db:test:storage`, part 1) | **18/18**: valid upload, 1 MiB and MIME limits, wrong path, anon upload/list/delete, overwrite refused, referenced file kept, unreferenced deletable, variant image untouched by product clear, store-assets unchanged |
+| Image replacement race (part 2) | **8/8** rounds: exactly one winner, loser's file removed, replaced file removed, referenced file kept |
+| Vitest (`npm run check` from `D:/...`) | **18 files, 132 tests**, lint, typecheck and build clean. New: 49 domain/orchestrator tests, 9 render tests |
+| Headless Chrome (scratch script, not committed) | **36/36**: select = preview and zero Storage writes; cancel and navigate-away = zero writes; text file renamed .jpg rejected; save uploads one 640 px WebP; fallback shown for variants without photos; removing the product photo leaves the variant photo and shows the placeholder on the others; failed upload then Retry; **cancel during a held upload: no image_path change, object deleted**; offline disables controls; missing file shows the placeholder; create form uploads only after the product exists; no horizontal overflow at 390 px |
+| Orphan report SQL (`OPERATIONS.md`) | executed locally, lists unreferenced objects |
+
+**Defect found by the new tests and fixed:** in the storage policies a bare `name` resolved to the products/variants `name` column inside the subqueries (see `SECURITY-REVIEW.md`). The migration now uses `objects.name`.
+
+**Deviations from this plan (decide if you want them changed)**
+- **AddVariant has no photo picker.** A new variant gets its photo from its own row right after it is added. Variant photos are available on the edit page and on the create form (multi-variant mode).
+- **Preparing happens at selection time** (validate, shrink, preview). Save then shows Uploading and Saving. This matches requirement C (select is not upload).
+- **Decoding uses `createImageBitmap` on the full image, then a canvas resize**, not resize-on-decode, because the size is needed first. The 10 MB and 12 MP caps bound the memory used.
+- `database.types.ts` was edited by hand (six `image_path` lines) instead of committing the unformatted generator output, which would have rewritten the whole file.
+- The `ProductCard` equal-size render test was not written (the card needs inventory context); the `ProductImage` placeholder-vs-photo box test and the browser run cover it.
+
+**Not tested**
+- Cloud/Staging (A5b checklist not run), real phones and cameras, iOS HEIC, real Safari WebP encoding (only a stubbed-encoder unit test), light mode, screen readers, a tab closed mid-upload, negative controls for the storage policies other than the defect above, and the GSAP animation timing of the new cards.
+- Two test products (`Photo Test Zine`) and a few orphan objects remain in the local database from the browser run; `db reset` clears them.
+
+**Checklist status:** steps 1 to 12 done except the AddVariant item in step 7 (see deviations). Cloud deployment is a separate, not yet approved step.

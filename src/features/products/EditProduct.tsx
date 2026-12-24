@@ -20,6 +20,7 @@ import {
   type FieldErrors,
 } from "./domain/forms";
 import { AddVariant } from "./AddVariant";
+import { ImageField } from "./ImageField";
 import { ProductFields } from "./ProductFields";
 import { VariantEditor } from "./VariantEditor";
 
@@ -109,6 +110,15 @@ function Loaded({ product }: { product: CatalogProduct }) {
         />
       </section>
 
+      <section className="shadow-ambient space-y-3 rounded-lg border border-border/40 bg-card p-4">
+        <h2 className="text-lg font-bold">Product photo</h2>
+        <ImageField
+          label="Product photo"
+          owner={{ kind: "product", id: product.id }}
+          savedPath={product.image_path}
+        />
+      </section>
+
       <form onSubmit={save} className="space-y-4" noValidate>
         <ProductFields
           name={name}
@@ -152,7 +162,12 @@ function Loaded({ product }: { product: CatalogProduct }) {
           </p>
         </div>
         {product.variants.map((v) => (
-          <VariantEditor key={v.id} variant={v} productName={product.name} />
+          <VariantEditor
+            key={v.id}
+            variant={v}
+            productName={product.name}
+            productImagePath={product.image_path}
+          />
         ))}
         <AddVariant productId={product.id} />
       </section>

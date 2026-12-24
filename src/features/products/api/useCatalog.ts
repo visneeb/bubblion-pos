@@ -20,7 +20,7 @@ export function useCatalog() {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, name, description, is_active, category_id, categories(id, name, is_active), product_variants(id, name, sku, price_satang, stock, is_active)",
+          "id, name, description, is_active, category_id, image_path, categories(id, name, is_active), product_variants(id, name, sku, price_satang, stock, is_active, image_path)",
         )
         .order("name")
         .order("created_at", { referencedTable: "product_variants" });

@@ -13,6 +13,7 @@
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "db:types": "npx supabase gen types typescript --local > src/shared/lib/database.types.ts",
     "db:test": "npx supabase test db",
+    "db:test:storage": "node supabase/tests/storage/product-images.mjs && node supabase/tests/concurrency/image-race.mjs",
     "db:test:concurrency": "node supabase/tests/concurrency/checkout-race.mjs && node supabase/tests/concurrency/catalog-race.mjs",
     "verify:signup": "node --env-file=.env.local scripts/verify-signup-disabled.mjs",
     "db:reset": "npx supabase db reset"

@@ -77,7 +77,7 @@ Expected: HTTP 422, `signup_disabled`. If it returns 200, **stop**, fix §C, the
 Local note (learned in this review): editing `config.jsonc` has no effect on a running local stack. Run `supabase stop && supabase start`, then re-probe. Local probe result after restart: 422 `signup_disabled`.
 
 ### E. Migrations
-- [ ] `npx supabase db push --dry-run` and read the list: exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql` and `20260101000200_catalog_integrity.sql`.
+- [ ] `npx supabase db push --dry-run` and read the list: exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql`, `20260101000200_catalog_integrity.sql` and `20260101000300_product_images.sql`.
 - [ ] `npx supabase db push`
 - [ ] `seed.sql` is **not** pushed and must not be run on Cloud (it holds local sample data).
 - [ ] Verify in SQL Editor: all public tables have RLS on (`select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind='r';`), bucket `store-assets` exists and is private, `select * from pg_publication_tables where pubname='supabase_realtime';` lists only `categories`, `products`, `product_variants`.
@@ -121,8 +121,9 @@ Local note (learned in this review): editing `config.jsonc` has no effect on a r
 ```bash
 npx --no-install supabase start
 npx --no-install supabase db reset      # migrations + seed.sql
-npx --no-install supabase test db       # pgTAP (196 assertions; run db reset first, the tests expect a clean seed)
+npx --no-install supabase test db       # pgTAP (246 assertions; run db reset first, the tests expect a clean seed)
 npm run db:test:concurrency             # two+ real connections (local URLs only)
+npm run db:test:storage                 # product-images through the real Storage API (18) + image replacement race (8 rounds); local only
 npm run check                           # lint, typecheck, vitest, build
 npm run verify:signup                   # signup + anonymous probe; reads .env.local ONLY (local stack)
 ```
@@ -144,9 +145,9 @@ select id from public.products p where is_active and not exists (select 1 from p
 
 ---
 
-## 4. Product image orphans (M3b; manual, owner-run, once M3b is built)
+## 4. Product image orphans (M3b; manual, owner-run)
 
-Unreferenced objects in the `product-images` bucket can appear after a failed step or a tab closed mid-upload. They are harmless and small. There is **no automatic cleanup job**. The report is read-only. The query below is a draft: it has not been executed yet and must be verified against the local database when M3b is built.
+Unreferenced objects in the `product-images` bucket can appear after a failed step or a tab closed mid-upload. They are harmless and small. There is **no automatic cleanup job**. The report is read-only. The query below was executed against the local database on 2026-12-23 and lists unreferenced objects correctly (it was run without the 24-hour margin there to see test leftovers). It has not been run on Staging or Production.
 
 ```sql
 -- Objects older than 24 hours that no product or variant references
