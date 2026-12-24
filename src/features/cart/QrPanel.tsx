@@ -124,13 +124,13 @@ export function QrPanel({
       >
         {QR_WARNING}
       </p>
-      <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm font-medium">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium">
         <input
           type="checkbox"
           checked={acknowledged}
           disabled={qrImage !== "ok"}
           onChange={(e) => onAcknowledge(e.target.checked)}
-          className="mt-0.5 size-6 shrink-0 cursor-pointer appearance-none rounded-full border-2 border-input bg-card bg-center bg-no-repeat transition-colors checked:border-primary checked:bg-primary checked:bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%20fill=%22none%22%20stroke=%22white%22%20stroke-width=%222.5%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22M3.5%208.5l3%203%206-7%22/></svg>')] checked:bg-[length:70%] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40"
+          className="size-6 shrink-0 cursor-pointer appearance-none rounded-full border-2 border-input bg-card bg-center bg-no-repeat transition-colors checked:border-primary checked:bg-primary checked:bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%20fill=%22none%22%20stroke=%22white%22%20stroke-width=%222.5%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22M3.5%208.5l3%203%206-7%22/></svg>')] checked:bg-[length:70%] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40"
         />
         <span>
           I checked my banking app and{" "}
