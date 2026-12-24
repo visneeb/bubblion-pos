@@ -1,6 +1,6 @@
 # M3b: product and variant images (plan, revision 2, 2026-12-23)
 
-Status: **Built — local verification incomplete** (closeout review 2026-12-24 in section 17; first results and deviations in section 16). Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
+Status: **Built and verified locally; closed locally 2026-12-24** (closeout in section 17; first results and deviations in section 16). Not on Cloud. Revision 2 recorded your review of revision 1 (six decisions, three extra requirements). Nothing was applied to Supabase Cloud or Production, and nothing is committed.
 
 The roadmap lives in `ARCHITECTURE.md` section 11 (there is no separate roadmap file). M3b sits between M3 and M4.
 
@@ -398,7 +398,7 @@ Everything ran against the local stack. Nothing was run on Cloud, Staging or Pro
 
 ## 17. Closeout review (2026-12-24, local only)
 
-**Status: Built — local verification incomplete.** Every security criterion passed. Two items are open and both need the same approval: `supabase db reset` (it also erases the local test data that is waiting for your cleanup decision) and a re-run of the browser script afterwards. Nothing was run against Cloud, Staging or Production, nothing was deployed, nothing was committed, and no existing migration was changed.
+**Status: closed locally (2026-12-24).** The review first ended as "local verification incomplete" (17.1 to 17.6 describe that first pass). After you approved `supabase db reset`, the full run was repeated on a clean database; see 17.7. Nothing was run against Cloud, Staging or Production, nothing was deployed, nothing was committed, and no existing migration was changed.
 
 Section 16 stays as the historical record of the 2026-12-23 run. Where this section differs from it, this section is newer.
 
@@ -503,4 +503,23 @@ The orphan report SQL from `OPERATIONS.md` ran against the local database, plus 
 | Documentation consistent | **Met** (this pass) |
 | No Cloud or Production change | **Met** |
 
-Result: **Built — local verification incomplete.** To close it: approve `db reset` (and say whether to keep the orphans/test product for anything first), then the full run order is `db reset`, `supabase test db`, `db:test:storage`, `db:test:concurrency`, `npm run check`, and the browser script.
+First-pass result (superseded by 17.7, closed after the approved reset): **Built — local verification incomplete.** To close it was: approve `db reset` (and say whether to keep the orphans/test product for anything first), then the full run order is `db reset`, `supabase test db`, `db:test:storage`, `db:test:concurrency`, `npm run check`, and the browser script.
+
+### 17.7 Final run after approved `db reset` (2026-12-24, local only)
+
+You approved the reset. It erased the 6 orphans, the 2 referenced objects and "Photo Test Zine" (all local test data from 2026-12-23; the paths are recorded in 17.5). The four local test users were recreated with the documented seed script.
+
+| Check (clean database) | Result |
+|---|---|
+| `supabase db reset` | applied all four migrations and `seed.sql` |
+| `supabase test db` | **256/256** (01: 27, 02: 97, 03: 72, 04: 60) |
+| `npm run db:test:storage` | **41/41** Storage API tests, **8/8** race rounds |
+| `npm run db:test:concurrency` | **6/6** checkout, **7/7** catalog |
+| `npm run check` (from `D:/...`) | **18 files, 132 tests**, lint, typecheck, build clean |
+| Headless Chrome (`img.mjs`, scratch) | **36/36**, reproducing the 2026-12-23 result: zero Storage writes on select/cancel/navigate, 640 px WebP, fallback and product-removal cases, retry, cancel during a held upload (no `image_path` change, object deleted), offline, onError placeholder, create form, no overflow at 390 px, no page errors |
+
+Left behind by the browser run: 3 objects in `product-images`, 1 of them an unreferenced orphan (the script unlinks files with plain SQL, see `OPERATIONS.md`). Left in place; `db reset` clears it. My dev server on port 5199 was stopped.
+
+**Acceptance criteria: all met.** Storage negative controls pass; referenced-delete protection holds for products and variants; `store-assets` unchanged; types match the schema; M2 and M3 tests pass (pgTAP 01 now 27/27, concurrency 13/13); deviations documented with decisions; every applicable local test has a recorded result; docs consistent; no Cloud or Production change.
+
+Still **not** tested: Cloud/Staging (A4, A5b unrun), real phones and cameras, iOS HEIC, real Safari WebP encoding, light mode, screen readers, a tab closed mid-upload.

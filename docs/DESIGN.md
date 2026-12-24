@@ -197,7 +197,7 @@ Account menu: the signed-in seller card moved out of Home into an **Account** it
 
 GSAP (`gsap` + `@gsap/react`) drives meaningful motion only: nav icon crossfade with a pop on the filled icon (`NavBar.tsx`), enter animations for Select, Dropdown, Account menu and Dialog, a short fade per route (`AppShell.tsx`) and a rise-in for product cards. They share `src/shared/hooks/useEnter.ts` (0.22s, `power2.out`, `clearProps` so no inline styles stay). Enter only: exit animations would need delayed unmounting. Reduced motion skips them. Hover, focus and colour changes, chevron flips and the nav tab colour stay on CSS transitions on purpose.
 
-## Product and variant images: ImageField (M3b, built; local verification incomplete, see PRODUCT-IMAGES-PLAN section 17)
+## Product and variant images: ImageField (M3b, built and verified locally 2026-12-24, see PRODUCT-IMAGES-PLAN section 17)
 
 Behaviour is specified in `PRODUCT-IMAGES-PLAN.md`; this section is the visual and interaction contract, in the existing Lavender Dream style (rounded surfaces, glass cards, pill buttons, 44 to 48px targets).
 
