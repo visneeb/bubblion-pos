@@ -6,6 +6,7 @@ import {
   type CatalogProduct,
 } from "@/features/products";
 import { useOnline } from "@/shared/hooks/useOnline";
+import { storeScope, useActiveStore } from "@/shared/lib/activeStore";
 import { catalogErrorMessage } from "@/shared/lib/catalogError";
 import { formatBaht } from "@/shared/lib/money";
 import { cn } from "@/shared/lib/utils";
@@ -37,7 +38,8 @@ const chip =
 
 export function RegisterPage({ userId }: { userId: string }) {
   const catalog = useCatalog();
-  const cart = useCart(userId);
+  const { storeId } = useActiveStore();
+  const cart = useCart(storeScope(userId, storeId));
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);

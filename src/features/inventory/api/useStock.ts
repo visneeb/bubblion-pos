@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { CATALOG_KEY } from "@/shared/lib/catalogKeys";
+import { useActiveStore } from "@/shared/lib/activeStore";
+import { catalogKey } from "@/shared/lib/catalogKeys";
 import { supabase } from "@/shared/lib/supabase";
 import type { AdjustMode } from "../domain/adjust";
 import { HISTORY_LIMIT } from "../domain/movement";
@@ -12,12 +13,14 @@ const adjustResult = z.object({
 
 /** The only way stock changes by hand: row-locked, reason required, never negative (database enforced). */
 export async function adjustStock(args: {
+  storeId: string;
   variantId: string;
   mode: AdjustMode;
   quantity: number;
   reason: string;
 }) {
   const { data, error } = await supabase.rpc("adjust_stock", {
+    p_store_id: args.storeId,
     p_variant_id: args.variantId,
     p_mode: args.mode,
     p_quantity: args.quantity,
@@ -29,9 +32,11 @@ export async function adjustStock(args: {
 
 export function useAdjustStock() {
   const qc = useQueryClient();
+  const { storeId } = useActiveStore();
   return useMutation({
-    mutationFn: adjustStock,
-    onSuccess: () => qc.invalidateQueries({ queryKey: CATALOG_KEY }),
+    mutationFn: (a: Omit<Parameters<typeof adjustStock>[0], "storeId">) =>
+      adjustStock({ ...a, storeId }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: catalogKey(storeId) }),
   });
 }
 
@@ -45,8 +50,9 @@ export type VariantHeader = {
 };
 
 export function useVariantHeader(variantId: string) {
+  const { storeId } = useActiveStore();
   return useQuery({
-    queryKey: [...CATALOG_KEY, "variant", variantId],
+    queryKey: [...catalogKey(storeId), "variant", variantId],
     queryFn: async (): Promise<VariantHeader | null> => {
       const { data, error } = await supabase
         .from("product_variants")
@@ -55,6 +61,7 @@ export function useVariantHeader(variantId: string) {
           "id, name, sku, stock, is_active, products!product_variants_store_product_fkey(name)",
         )
         .eq("id", variantId)
+        .eq("store_id", storeId)
         .maybeSingle();
       if (error) throw error;
       if (!data) return null;
@@ -77,8 +84,9 @@ export type Movement = {
 
 // Latest 50 only, newest first (id breaks timestamp ties). Full pagination is deferred.
 export function useStockMovements(variantId: string) {
+  const { storeId } = useActiveStore();
   return useQuery({
-    queryKey: [...CATALOG_KEY, "movements", variantId],
+    queryKey: [...catalogKey(storeId), "movements", variantId],
     queryFn: async (): Promise<Movement[]> => {
       const { data, error } = await supabase
         .from("stock_movements")
@@ -86,6 +94,7 @@ export function useStockMovements(variantId: string) {
           "id, type, delta, stock_before, stock_after, reason, created_at, profiles(display_name)",
         )
         .eq("variant_id", variantId)
+        .eq("store_id", storeId)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(HISTORY_LIMIT);

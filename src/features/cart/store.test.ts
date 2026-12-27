@@ -71,3 +71,17 @@ describe("cart store", () => {
     expect(mem.has("bubblion:cart:v1:alice")).toBe(false);
   });
 });
+
+describe("cart per Store", () => {
+  it("the same user has a separate cart in each Store", () => {
+    s().bind("alice:storeA");
+    s().add("a-item");
+    s().bind("alice:storeB");
+    expect(s().lines).toEqual([]);
+    s().add("b-item");
+    s().bind("alice:storeA");
+    expect(s().lines.map((l) => l.variantId)).toEqual(["a-item"]);
+    expect(mem.get("bubblion:cart:v1:alice:storeB")).toContain("b-item");
+    expect(mem.get("bubblion:cart:v1:alice:storeA")).not.toContain("b-item");
+  });
+});

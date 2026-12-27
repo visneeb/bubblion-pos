@@ -1,9 +1,9 @@
 begin;
-select plan(40);
+select plan(27);
 
--- M6B-1 (expand): stores / store_members exist and are closed to clients, every business row belongs to Comic Square,
--- and the temporary legacy_fill_store trigger fills (never overwrites) store_id and fails closed. Authorization is
--- still the global role model; that changes in M6C. Everything here rolls back.
+-- M6B-1 / M6C-1 (final shape after 605): stores / store_members exist and are closed to clients, every business row belongs
+-- to a Store, and the temporary legacy_fill_store trigger is gone: a client must say which Store it writes to.
+-- Authorization is the Store membership model (604). Everything here rolls back.
 
 -- ---------- the new tables ----------
 select has_table('public', 'stores', 'stores exists');
@@ -18,7 +18,7 @@ select is((select count(*)::int from information_schema.role_table_grants
 
 select is((select name from public.stores where id = '2529147c-41d1-47e6-a5f9-2f9468254d81'), 'Comic Square', 'Comic Square exists with the approved UUID');
 select is((select is_active from public.stores where id = '2529147c-41d1-47e6-a5f9-2f9468254d81'), true, 'Comic Square is active');
-select is((select count(*)::int from public.stores), 1, 'exactly one store exists');
+select cmp_ok((select count(*)::int from public.stores), '>=', 1, 'at least one store exists');
 select is((select count(*)::int from public.stores where btrim(name) = ''), 0, 'no blank store name');
 select throws_ok($$insert into public.stores (name) values ('  ')$$, '23514', null, 'a blank store name is rejected');
 select throws_ok($$insert into public.store_members (store_id, user_id, role) values ('2529147c-41d1-47e6-a5f9-2f9468254d81', '00000000-0000-0000-0000-000000000000', 'owner')$$,
@@ -45,69 +45,24 @@ select throws_ok($$insert into public.store_members (store_id, user_id, role) va
   '42501', null, 'authenticated cannot make itself a member / owner');
 select throws_ok($$insert into public.categories (name, store_id) values ('Sneaky', '2529147c-41d1-47e6-a5f9-2f9468254d81')$$,
   '42501', null, 'a client cannot supply store_id on a direct insert (no column grant)');
-select throws_ok($$select public.legacy_fill_store()$$, '42501', null, 'the trigger function is not callable by clients');
-
--- ---------- insert paths fill the legacy store (as a signed-in seller) ----------
--- direct client inserts (existing column grants)
-insert into public.categories (name) values ('M6B1 Cat');
-select is((select store_id::text from public.categories where name = 'M6B1 Cat'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'categories (direct insert) gets Comic Square');
-
--- create_product: products, product_variants and the initial stock_movements row
-select lives_ok($$select public.create_product('{"name":"M6B1 Product"}', '[{"name":"V","sku":"M6B1-V1","price_satang":10000,"stock":5}]')$$,
-  'create_product still works');
-select is((select store_id::text from public.products where name = 'M6B1 Product'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'products (create_product) gets Comic Square');
-select is((select store_id::text from public.product_variants where sku = 'M6B1-V1'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'product_variants (create_product) gets Comic Square');
-select is((select m.store_id::text from public.stock_movements m join public.product_variants v on v.id = m.variant_id
-            where v.sku = 'M6B1-V1' and m.type = 'initial'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'stock_movements (initial, create_product) gets Comic Square');
-
--- direct variant insert (existing column grants)
-insert into public.product_variants (product_id, name, sku, price_satang)
-  select id, 'Direct', 'M6B1-V2', 500 from public.products where name = 'M6B1 Product';
-select is((select store_id::text from public.product_variants where sku = 'M6B1-V2'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'product_variants (direct insert) gets Comic Square');
-
--- checkout: orders, order_items, stock_movements (sale)
-select lives_ok($$select public.checkout('a6b10000-0000-0000-0000-000000000001',
-  (select jsonb_build_array(jsonb_build_object('variant_id', id, 'quantity', 2)) from public.product_variants where sku = 'M6B1-V1'),
-  'cash', 30000, 20000)$$, 'checkout still works');
-select is((select o.store_id::text from public.orders o where o.client_request_id = 'a6b10000-0000-0000-0000-000000000001'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'orders (checkout) gets Comic Square');
-select is((select i.store_id::text from public.order_items i join public.orders o on o.id = i.order_id
-            where o.client_request_id = 'a6b10000-0000-0000-0000-000000000001'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'order_items (checkout) gets Comic Square');
-select is((select m.store_id::text from public.stock_movements m join public.order_items i on i.id = m.order_item_id
-            join public.orders o on o.id = i.order_id
-            where o.client_request_id = 'a6b10000-0000-0000-0000-000000000001' and m.type = 'sale'),
-  '2529147c-41d1-47e6-a5f9-2f9468254d81', 'stock_movements (sale, checkout) gets Comic Square');
-
--- the trigger does not bypass existing business constraints
-select throws_ok($$insert into public.categories (name) values ('M6B1 Cat')$$, '23505', null, 'duplicate category name is still rejected');
-select throws_ok($$select public.create_product('{"name":"Dup"}', '[{"name":"A","sku":"m6b1-v1","price_satang":1}]')$$,
-  null, 'DUPLICATE_SKU', 'duplicate SKU (case-insensitive) is still rejected');
-
--- ---------- settings insert path, as the table owner ----------
+select throws_ok($$select public.prevent_store_change()$$, '42501', null, 'the immutability trigger function is not callable by clients');
+select throws_ok($$insert into public.categories (name) values ('NoStore')$$, '42501', null, 'a client insert without store_id is refused');
 reset role;
-delete from public.settings;
-insert into public.settings (id) values (true);
-select is((select store_id::text from public.settings), '2529147c-41d1-47e6-a5f9-2f9468254d81', 'settings insert gets Comic Square');
 
--- ---------- a non-NULL store_id is never overwritten; with two stores a NULL fails closed ----------
+-- ---------- the legacy fill is gone (605) ----------
+select is((select count(*)::int from pg_proc where proname = 'legacy_fill_store' and pronamespace = 'public'::regnamespace), 0, 'legacy_fill_store no longer exists');
+select is((select count(*)::int from pg_trigger where tgname = 'legacy_fill_store' and not tgisinternal), 0, 'no legacy_fill_store trigger remains');
+select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'settings' and column_name = 'id'), 0, 'settings.id is gone (store_id is the key)');
+select throws_ok($$insert into public.categories (name) values ('NoStore')$$, '23502', null, 'as owner, a NULL store_id fails NOT NULL (nothing fills it any more)');
+select throws_ok($$insert into public.settings (store_id) values (null)$$, '23502', null, 'settings: NULL store_id fails');
+
+-- ---------- a second Store never mixes with the first ----------
 insert into public.stores (id, name) values ('99999999-9999-4999-8999-999999999999', 'Second (test only)');
 insert into public.categories (id, name, store_id) values ('cc000000-0000-0000-0000-0000000000b1', 'Explicit', '99999999-9999-4999-8999-999999999999');
 select is((select store_id::text from public.categories where id = 'cc000000-0000-0000-0000-0000000000b1'),
-  '99999999-9999-4999-8999-999999999999', 'an explicit store_id is kept, not overwritten');
-
-select throws_ok($$insert into public.categories (name) values ('Ambiguous')$$, 'P0001', 'NO_STORE_CONTEXT', 'categories: NULL store_id fails closed with two stores');
-select throws_ok($$insert into public.products (name) values ('Ambiguous')$$, 'P0001', 'NO_STORE_CONTEXT', 'products: fails closed with two stores');
-select throws_ok($$insert into public.product_variants (id) values (gen_random_uuid())$$, 'P0001', 'NO_STORE_CONTEXT', 'product_variants: fails closed with two stores');
-select throws_ok($$insert into public.orders (id) values (gen_random_uuid())$$, 'P0001', 'NO_STORE_CONTEXT', 'orders: fails closed with two stores');
-select throws_ok($$insert into public.order_items (id) values (gen_random_uuid())$$, 'P0001', 'NO_STORE_CONTEXT', 'order_items: fails closed with two stores');
-select throws_ok($$insert into public.stock_movements (id) values (gen_random_uuid())$$, 'P0001', 'NO_STORE_CONTEXT', 'stock_movements: fails closed with two stores');
-select throws_ok($$insert into public.settings (id) values (false)$$, 'P0001', 'NO_STORE_CONTEXT', 'settings: fails closed with two stores');
+  '99999999-9999-4999-8999-999999999999', 'an explicit store_id is kept');
+select throws_ok($$update public.categories set store_id = '2529147c-41d1-47e6-a5f9-2f9468254d81' where id = 'cc000000-0000-0000-0000-0000000000b1'$$,
+  'P0001', 'STORE_IMMUTABLE', 'store_id cannot be moved afterwards');
 
 select * from finish();
 rollback;

@@ -103,18 +103,23 @@ export function outputExt(blobType: string): ImageExt | null {
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-/** Same shape as the database CHECK and storage policy. */
+/**
+ * Same shape as the database CHECK: new objects live under their Store (`<store>/products/<id>/<uuid>.webp`);
+ * the unprefixed form is legacy, still valid so existing images keep showing.
+ */
 export const IMAGE_PATH_RE = new RegExp(
-  `^(products|variants)/${UUID}/${UUID}\\.(webp|jpg)$`,
+  `^(${UUID}/)?(products|variants)/${UUID}/${UUID}\\.(webp|jpg)$`,
 );
 
+/** Where a NEW object goes: always under the Store (the Storage policy refuses anything else). */
 export function imagePath(
+  storeId: string,
   kind: ImageKind,
   ownerId: string,
   imageId: string,
   ext: ImageExt,
 ): string {
-  return `${kind === "product" ? "products" : "variants"}/${ownerId}/${imageId}.${ext}`;
+  return `${storeId}/${kind === "product" ? "products" : "variants"}/${ownerId}/${imageId}.${ext}`;
 }
 
 /**

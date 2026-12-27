@@ -18,6 +18,8 @@ import {
 } from "./checkout";
 
 const V1 = "00000000-0000-0000-0000-0000000000b1";
+const STORE = "33333333-3333-4333-8333-333333333333";
+const OTHER_STORE = "44444444-4444-4444-8444-444444444444";
 const V2 = "00000000-0000-0000-0000-0000000000b2";
 const KEY = "11111111-1111-4111-8111-111111111111";
 
@@ -88,6 +90,7 @@ describe("items and attempts", () => {
   });
   it("PromptPay attempts always send cash 0; cash keeps the typed amount", () => {
     const base = {
+      storeId: STORE,
       items: [{ variant_id: V1, quantity: 1 }],
       expectedTotal: 8500,
     };
@@ -103,6 +106,7 @@ describe("items and attempts", () => {
   it("round-trips through storage; junk becomes null", () => {
     const a = makeAttempt(
       {
+        storeId: STORE,
         items: [{ variant_id: V1, quantity: 1 }],
         method: "cash",
         cashReceived: 10000,
@@ -110,7 +114,7 @@ describe("items and attempts", () => {
       },
       KEY,
     );
-    expect(parseStoredAttempt(JSON.stringify(a))).toEqual(a);
+    expect(parseStoredAttempt(JSON.stringify(a), STORE)).toEqual(a);
     for (const bad of [
       null,
       "",
@@ -120,8 +124,23 @@ describe("items and attempts", () => {
       JSON.stringify({ ...a, items: [] }),
       JSON.stringify({ ...a, expectedTotal: -1 }),
       JSON.stringify({ ...a, method: "card" }),
+      JSON.stringify({ ...a, storeId: undefined }), // pre-M6 attempt: no Store
     ])
-      expect(parseStoredAttempt(bad)).toBeNull();
+      expect(parseStoredAttempt(bad, STORE)).toBeNull();
+  });
+});
+
+describe("attempts are bound to their Store", () => {
+  const a = makeAttempt({
+    storeId: STORE,
+    items: [{ variant_id: V1, quantity: 1 }],
+    method: "cash",
+    cashReceived: 10000,
+    expectedTotal: 8500,
+  });
+  it("is restored only for the Store it was made in", () => {
+    expect(parseStoredAttempt(JSON.stringify(a), STORE)).toEqual(a);
+    expect(parseStoredAttempt(JSON.stringify(a), OTHER_STORE)).toBeNull();
   });
 });
 
@@ -283,6 +302,7 @@ describe("interpreting the checkout response", () => {
 
 describe("attempt keys", () => {
   const base = {
+    storeId: STORE,
     items: [{ variant_id: V1, quantity: 1 }],
     method: "cash" as const,
     cashReceived: 10000,
@@ -307,7 +327,7 @@ describe("attempt keys", () => {
   });
   it("keys are valid guids and survive storage", () => {
     const a = makeAttempt(base);
-    expect(parseStoredAttempt(JSON.stringify(a))).toEqual(a);
+    expect(parseStoredAttempt(JSON.stringify(a), STORE)).toEqual(a);
   });
 });
 

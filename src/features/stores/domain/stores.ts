@@ -1,0 +1,52 @@
+import { z } from "zod";
+import type { ActiveStore } from "@/shared/lib/activeStore";
+
+// my_stores() returns only ACTIVE memberships of an ACTIVE profile (migration 604), so an empty list
+// means "no access" whatever the reason. The client never decides membership; it only reads this list.
+export const myStoreSchema = z.object({
+  store_id: z.string(),
+  name: z.string(),
+  role: z.enum(["owner", "seller"]),
+});
+export type MyStore = z.infer<typeof myStoreSchema>;
+
+export const parseMyStores = (data: unknown): MyStore[] =>
+  z.array(myStoreSchema).parse(data);
+
+/**
+ * The remembered Store (localStorage, untrusted) counts only if it is in the user's own list. With no valid
+ * choice a single Store is used; several Stores need an explicit pick (null).
+ */
+export function resolveActiveStore(
+  stores: readonly MyStore[],
+  preferredId: string | null,
+): MyStore | null {
+  const preferred = stores.find((s) => s.store_id === preferredId);
+  if (preferred) return preferred;
+  return stores.length === 1 ? (stores[0] ?? null) : null;
+}
+
+export const toActiveStore = (s: MyStore, storeCount: number): ActiveStore => ({
+  storeId: s.store_id,
+  name: s.name,
+  role: s.role,
+  storeCount,
+});
+
+export type SwitchDecision = "blocked" | "unknown_store" | "same" | "switch";
+
+/** Whether a switch may happen. A sale in progress wins over everything: no silent Store change. */
+export function decideSwitch(
+  stores: readonly MyStore[],
+  currentId: string | null,
+  targetId: string,
+  blocked: boolean,
+): SwitchDecision {
+  if (blocked) return "blocked";
+  if (!stores.some((s) => s.store_id === targetId)) return "unknown_store";
+  return targetId === currentId ? "same" : "switch";
+}
+
+/** A Store change is refused while a sale is being sent, unconfirmed, or waiting for the customer's QR payment. */
+export const SWITCH_BLOCKED_MESSAGE =
+  "Finish or cancel the current sale before switching stores.";

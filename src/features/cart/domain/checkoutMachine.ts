@@ -42,6 +42,12 @@ export const initialPhase = (saved: Attempt | null): Phase =>
 export const cartFrozen = (p: Phase) =>
   p.name === "submitting" || p.name === "unconfirmed";
 
+/** Switching Store is refused while a sale is being sent, unconfirmed, or waiting for the customer's QR payment. */
+export const storeSwitchBlocked = (p: Phase) =>
+  p.name === "submitting" ||
+  p.name === "unconfirmed" ||
+  p.name === "awaiting_qr";
+
 const CAN_START = new Set<Phase["name"]>([
   "reviewing",
   "awaiting_qr",

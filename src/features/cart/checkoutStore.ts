@@ -1,26 +1,33 @@
 import { create } from "zustand";
+import { parseScope } from "@/shared/lib/activeStore";
 import { submitCheckout } from "./api/checkout";
 import { parseStoredAttempt, type Attempt } from "./domain/checkout";
 import {
   cartFrozen,
   initialPhase,
+  storeSwitchBlocked,
   transition,
   type Event,
   type Phase,
 } from "./domain/checkoutMachine";
 import { useCartStore } from "./store";
 
-// Checkout lifecycle for the signed-in seller. Bound to one user at a time, like the cart: binding
-// another user (or none) swaps the phase synchronously, and a server answer that arrives after the
+// Checkout lifecycle for the signed-in seller in one Store. Bound to one scope (user + Store) at a time, like the
+// cart: binding another scope (or none) swaps the phase synchronously, and a server answer that arrives after the
 // owner changed is dropped. Dropping is safe because the attempt is saved BEFORE it is sent and
 // removed only once its outcome is known, so the next bind of that user restores it as "unconfirmed"
 // and a same-key retry returns the real order.
-const attemptKey = (uid: string) => `bubblion:checkout:v1:${uid}`;
+export const attemptStorageKey = (scope: string) =>
+  `bubblion:checkout:v1:${scope}`;
+const attemptKey = attemptStorageKey;
 
 function loadAttempt(uid: string): Attempt | null {
+  const storeId = parseScope(uid)?.storeId;
+  if (!storeId) return null;
   try {
     return parseStoredAttempt(
       globalThis.localStorage?.getItem(attemptKey(uid)) ?? null,
+      storeId,
     );
   } catch {
     return null;
@@ -99,6 +106,8 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
   // so it re-saves best effort and always sends the same attempt.
   const start = (next: Phase, uid: string | null, isRetry: boolean) => {
     if (!uid || next.name !== "submitting" || next === get().phase) return;
+    // An attempt only ever goes to the Store of the scope it was made in.
+    if (next.attempt.storeId !== parseScope(uid)?.storeId) return;
     const saved = saveAttempt(uid, next.attempt);
     if (!saved && !isRetry) return set({ storageError: true });
     set({ storageError: false });
@@ -140,10 +149,14 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
   };
 });
 
-/** The signed-in user's phase; "reviewing" unless the store is bound to this exact user. */
-export function useCheckout(uid: string) {
+/** True while switching Store must be refused (a sale is in flight, unconfirmed or awaiting its QR payment). */
+export const useStoreSwitchBlocked = () =>
+  useCheckoutStore((s) => storeSwitchBlocked(s.phase));
+
+/** One user's phase in one Store; "reviewing" unless the store is bound to this exact scope. */
+export function useCheckout(scope: string) {
   const s = useCheckoutStore();
-  const mine = s.ownerId === uid;
+  const mine = s.ownerId === scope;
   return {
     ...s,
     phase: mine ? s.phase : initialPhase(null),

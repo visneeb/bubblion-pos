@@ -43,17 +43,21 @@ const co = () => useCheckoutStore.getState();
 const cart = () => useCartStore.getState();
 const mk = (cash = 10000, total = 8500) =>
   makeAttempt({
+    storeId: STORE,
     items: [{ variant_id: V1, quantity: 1 }],
     method: "cash",
     cashReceived: cash,
     expectedTotal: total,
   });
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const savedKey = (uid: string) => `bubblion:checkout:v1:${uid}`;
+const STORE = "33333333-3333-4333-8333-333333333333";
+const sc = (uid: string) => `${uid}:${STORE}`;
+const savedKey = (uid: string) => `bubblion:checkout:v1:${sc(uid)}`;
+const cartKey = (uid: string) => `bubblion:cart:v1:${sc(uid)}`;
 
 function bindAs(uid: string) {
-  cart().bind(uid);
-  co().bind(uid);
+  cart().bind(sc(uid));
+  co().bind(sc(uid));
 }
 beforeEach(() => {
   storage = "ok";
@@ -82,7 +86,7 @@ describe("checkout lifecycle (cash)", () => {
     expect(cart().lines).toEqual([]);
     expect(cart().locked).toBe(false);
     expect(mem.has(savedKey("alice"))).toBe(false);
-    expect(mem.has("bubblion:cart:v1:alice")).toBe(false);
+    expect(mem.has(cartKey("alice"))).toBe(false);
   });
 
   it("duplicate clicks while in flight send one request", async () => {
@@ -240,6 +244,7 @@ describe("checkout lifecycle (cash)", () => {
 describe("checkout lifecycle (PromptPay)", () => {
   const qrAttempt = () =>
     makeAttempt({
+      storeId: STORE,
       items: [{ variant_id: V1, quantity: 1 }],
       method: "promptpay_qr",
       cashReceived: 0,
@@ -334,6 +339,7 @@ describe("persistence failure: no attempt is sent unless it was saved first", ()
       storage = mode;
       co().submit(
         makeAttempt({
+          storeId: STORE,
           items: [{ variant_id: V1, quantity: 1 }],
           method: "promptpay_qr",
           cashReceived: 0,
@@ -428,9 +434,9 @@ describe("account switching during checkout", () => {
     expect(cart().locked).toBe(false);
     resolve(ok()); // alice's response arrives while bob is signed in
     await flush();
-    expect(co().ownerId).toBe("bob");
+    expect(co().ownerId).toBe(sc("bob"));
     expect(co().phase.name).toBe("reviewing");
-    expect(mem.has("bubblion:cart:v1:alice")).toBe(true); // her cart is untouched
+    expect(mem.has(cartKey("alice"))).toBe(true); // her cart is untouched
     expect(JSON.parse(mem.get(savedKey("alice")) ?? "null")).toEqual(a); // and her attempt still saved
     expect(mem.has(savedKey("bob"))).toBe(false);
   });
@@ -460,5 +466,85 @@ describe("account switching during checkout", () => {
       name: "completed",
       receipt: { replayed: true },
     });
+  });
+});
+
+const STORE_B = "44444444-4444-4444-8444-444444444444";
+const scB = (uid: string) => `${uid}:${STORE_B}`;
+
+describe("Store switching during checkout", () => {
+  it("a sale in flight in Store A is not shown in Store B, and its answer cannot resolve anything there", async () => {
+    let resolve: (o: Outcome) => void = () => {};
+    rpc.mockImplementationOnce(
+      () => new Promise<Outcome>((r) => (resolve = r)),
+    );
+    const a = mk();
+    co().submit(a, true);
+    expect(co().phase.name).toBe("submitting");
+    co().bind(null);
+    cart().bind(null);
+    cart().bind(scB("alice"));
+    co().bind(scB("alice"));
+    expect(co().phase.name).toBe("reviewing");
+    expect(cart().lines).toEqual([]);
+    expect(cart().locked).toBe(false);
+    resolve(ok());
+    await flush();
+    expect(co().ownerId).toBe(scB("alice"));
+    expect(co().phase.name).toBe("reviewing");
+    expect(mem.has(savedKey("alice"))).toBe(true); // Store A keeps its own saved attempt
+    expect(mem.has(`bubblion:checkout:v1:${scB("alice")}`)).toBe(false);
+  });
+
+  it("back in Store A the unconfirmed attempt returns with its original key, still addressed to Store A", async () => {
+    let resolve: (o: Outcome) => void = () => {};
+    rpc.mockImplementationOnce(
+      () => new Promise<Outcome>((r) => (resolve = r)),
+    );
+    const a = mk();
+    co().submit(a, true);
+    co().bind(null);
+    cart().bind(null);
+    bindAs("alice");
+    expect(co().phase).toEqual({ name: "unconfirmed", attempt: a });
+    expect(a.storeId).toBe(STORE);
+    resolve(ok());
+    await flush();
+  });
+
+  it("an attempt made for another Store is never sent from this scope", () => {
+    const foreign = makeAttempt({
+      storeId: STORE_B,
+      items: [{ variant_id: V1, quantity: 1 }],
+      method: "cash",
+      cashReceived: 10000,
+      expectedTotal: 8500,
+    });
+    co().submit(foreign, true);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(co().phase.name).toBe("reviewing");
+  });
+
+  it("a saved attempt found under the wrong Store's scope is not restored", () => {
+    const foreign = makeAttempt({
+      storeId: STORE_B,
+      items: [{ variant_id: V1, quantity: 1 }],
+      method: "cash",
+      cashReceived: 10000,
+      expectedTotal: 8500,
+    });
+    co().bind(null);
+    cart().bind(null);
+    mem.set(savedKey("alice"), JSON.stringify(foreign)); // planted under Store A's key
+    bindAs("alice");
+    expect(co().phase.name).toBe("reviewing");
+  });
+
+  it("a scope that is not user:store binds nothing and restores nothing", () => {
+    co().bind(null);
+    cart().bind(null);
+    mem.set("bubblion:checkout:v1:alice", JSON.stringify(mk()));
+    co().bind("alice");
+    expect(co().phase.name).toBe("reviewing");
   });
 });

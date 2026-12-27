@@ -52,7 +52,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           name: string;
-          store_id?: string | null;
+          store_id: string;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -271,7 +271,7 @@ export type Database = {
           product_id: string;
           sku: string;
           stock?: number;
-          store_id?: string | null;
+          store_id: string;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -444,7 +444,7 @@ export type Database = {
         Insert: {
           id?: boolean;
           promptpay_qr_url?: string | null;
-          store_id?: string | null;
+          store_id: string;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -654,12 +654,13 @@ export type Database = {
           p_mode: string;
           p_quantity: number;
           p_reason: string;
+          p_store_id: string;
           p_variant_id: string;
         };
         Returns: Json;
       };
       cancel_order: {
-        Args: { p_order_id: string; p_reason: string };
+        Args: { p_order_id: string; p_reason: string; p_store_id: string };
         Returns: Json;
       };
       checkout: {
@@ -669,22 +670,35 @@ export type Database = {
           p_expected_total_satang: number;
           p_items: Json;
           p_payment_method: string;
+          p_store_id: string;
         };
         Returns: Json;
       };
       create_product: {
-        Args: { p_product: Json; p_variants: Json };
+        Args: { p_product: Json; p_store_id: string; p_variants: Json };
         Returns: Json;
       };
       dashboard_summary: {
-        Args: { p_from: string; p_seller_id?: string; p_to: string };
+        Args: {
+          p_from: string;
+          p_seller_id?: string;
+          p_store_id: string;
+          p_to: string;
+        };
         Returns: Json;
       };
       is_active_seller: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean };
-      preview_checkout: { Args: { p_items: Json }; Returns: Json };
+      my_stores: {
+        Args: Record<PropertyKey, never>;
+        Returns: { name: string; role: string; store_id: string }[];
+      };
+      preview_checkout: {
+        Args: { p_items: Json; p_store_id: string };
+        Returns: Json;
+      };
       price_cart: {
-        Args: { p_items: Json };
+        Args: { p_items: Json; p_store_id: string };
         Returns: {
           line_total_satang: number;
           problem: string;
@@ -698,13 +712,14 @@ export type Database = {
         }[];
       };
       set_product_active: {
-        Args: { p_active: boolean; p_product_id: string };
+        Args: { p_active: boolean; p_product_id: string; p_store_id: string };
         Returns: Json;
       };
       set_variant_active: {
-        Args: { p_active: boolean; p_variant_id: string };
+        Args: { p_active: boolean; p_store_id: string; p_variant_id: string };
         Returns: Json;
       };
+      shares_store_with: { Args: { p_user_id: string }; Returns: boolean };
     };
     Enums: {
       [_ in never]: never;

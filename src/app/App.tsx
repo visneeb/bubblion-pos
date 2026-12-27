@@ -1,19 +1,45 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AuthGate } from "@/features/auth/AuthGate";
-import { CartSessionBinder, RegisterPage } from "@/features/cart";
+import { useSignOut } from "@/features/auth/api/useSignOut";
+import {
+  CartSessionBinder,
+  RegisterPage,
+  useStoreSwitchBlocked,
+} from "@/features/cart";
 import { CategoriesPage } from "@/features/categories";
 import { ProductFormPage, StockPage } from "@/features/products";
 import { SettingsPage } from "@/features/settings";
+import { StoreGate } from "@/features/stores";
+import { Button } from "@/shared/ui/Button";
 import { AppShell } from "./AppShell";
 import { SignedInHome } from "./SignedInHome";
 
-// The router sits outside AuthGate: nothing below it renders without an active session.
+function SwitchSeller() {
+  const signOut = useSignOut();
+  return (
+    <Button
+      variant="secondary"
+      onClick={() => signOut.mutate()}
+      disabled={signOut.isPending}
+    >
+      Switch seller
+    </Button>
+  );
+}
+
+// The router sits outside AuthGate and StoreGate: nothing below them renders without an active session
+// AND a Store the database listed for this user. A sale in progress blocks switching Store.
 export default function App() {
+  const switchBlocked = useStoreSwitchBlocked();
   return (
     <BrowserRouter>
       <AuthGate>
         {(profile) => (
-          <>
+          <StoreGate
+            userId={profile.id}
+            switchBlocked={switchBlocked}
+            switchAccount={<SwitchSeller />}
+          >
             <CartSessionBinder userId={profile.id} />
             <Routes>
               <Route element={<AppShell profile={profile} />}>
@@ -33,7 +59,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
-          </>
+          </StoreGate>
         )}
       </AuthGate>
     </BrowserRouter>

@@ -3,6 +3,7 @@ import { makeAttempt, type Receipt } from "./checkout";
 import {
   cartFrozen,
   initialPhase,
+  storeSwitchBlocked,
   transition,
   type Event,
   type Phase,
@@ -12,6 +13,7 @@ const KEY = "11111111-1111-4111-8111-111111111111";
 const V1 = "00000000-0000-0000-0000-0000000000b1";
 const attempt = makeAttempt(
   {
+    storeId: "33333333-3333-4333-8333-333333333333",
     items: [{ variant_id: V1, quantity: 1 }],
     method: "cash",
     cashReceived: 10000,
@@ -70,6 +72,7 @@ describe("checkout machine", () => {
     });
     expect(f).toEqual({ name: "failed", code: "INSUFFICIENT_CASH" });
     const fixed = makeAttempt({
+      storeId: "33333333-3333-4333-8333-333333333333",
       items: attempt.items,
       method: "cash",
       cashReceived: 20000,
@@ -171,4 +174,17 @@ describe("checkout machine", () => {
   });
   it("no saved attempt restores as reviewing", () =>
     expect(initialPhase(null)).toEqual({ name: "reviewing" }));
+});
+
+describe("storeSwitchBlocked", () => {
+  it("blocks while a sale is being sent, unconfirmed or awaiting the QR payment", () => {
+    expect(storeSwitchBlocked({ name: "submitting", attempt, retry: false })).toBe(true);
+    expect(storeSwitchBlocked({ name: "unconfirmed", attempt })).toBe(true);
+    expect(storeSwitchBlocked({ name: "awaiting_qr" })).toBe(true);
+  });
+  it("allows switching when nothing is in progress", () => {
+    expect(storeSwitchBlocked({ name: "reviewing" })).toBe(false);
+    expect(storeSwitchBlocked({ name: "completed", receipt })).toBe(false);
+    expect(storeSwitchBlocked({ name: "failed", code: "OUT_OF_STOCK" })).toBe(false);
+  });
 });

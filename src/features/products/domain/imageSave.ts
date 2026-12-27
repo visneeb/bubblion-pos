@@ -2,7 +2,7 @@ import { imagePath, type ImageExt, type ImageKind } from "./image";
 
 /** Where a new object goes: a product/variant folder, or a caller-supplied path (the PromptPay QR). */
 export type SaveTarget =
-  | { kind: ImageKind; ownerId: string }
+  | { kind: ImageKind; ownerId: string; storeId: string }
   | { pathFor: (imageId: string, ext: ImageExt) => string };
 
 // The save/remove sequences with their I/O injected, so every failure path is testable without Supabase.
@@ -50,7 +50,7 @@ export async function saveImage(
   const path =
     "pathFor" in a
       ? a.pathFor(id, a.ext)
-      : imagePath(a.kind, a.ownerId, id, a.ext);
+      : imagePath(a.storeId, a.kind, a.ownerId, id, a.ext);
   a.onStep?.("uploading");
   try {
     await deps.upload(path, a.blob);

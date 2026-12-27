@@ -31,6 +31,7 @@ const bad: Preview = {
 };
 const attempt = makeAttempt(
   {
+    storeId: "33333333-3333-4333-8333-333333333333",
     items: [{ variant_id: V1, quantity: 2 }],
     method: "cash",
     cashReceived: 20000,
@@ -289,6 +290,7 @@ describe("CheckoutView: PromptPay", () => {
   });
   it("unconfirmed PromptPay: says PromptPay, no cash row", () => {
     const qrAttempt = makeAttempt({
+      storeId: "33333333-3333-4333-8333-333333333333",
       items: [{ variant_id: V1, quantity: 2 }],
       method: "promptpay_qr",
       cashReceived: 5,

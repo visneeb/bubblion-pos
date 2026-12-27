@@ -11,8 +11,12 @@ import {
 } from "../domain/checkout";
 
 /** Server-priced preview. Display only: checkout re-prices everything itself. Throws on any failure. */
-export async function previewCheckout(items: CheckoutItem[]): Promise<Preview> {
+export async function previewCheckout(
+  storeId: string,
+  items: CheckoutItem[],
+): Promise<Preview> {
   const { data, error } = await supabase.rpc("preview_checkout", {
+    p_store_id: storeId,
     p_items: items,
   });
   if (error) throw error;
@@ -35,6 +39,7 @@ export function previewErrorMessage(err: unknown): string {
 export async function submitCheckout(attempt: Attempt): Promise<Outcome> {
   try {
     const { data, error } = await supabase.rpc("checkout", {
+      p_store_id: attempt.storeId,
       p_client_request_id: attempt.key,
       p_items: attempt.items,
       p_payment_method: attempt.method,

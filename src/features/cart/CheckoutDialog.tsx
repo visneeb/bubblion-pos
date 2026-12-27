@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useOnline } from "@/shared/hooks/useOnline";
-import { CATALOG_KEY } from "@/shared/lib/catalogKeys";
+import { storeScope, useActiveStore } from "@/shared/lib/activeStore";
+import { catalogKey } from "@/shared/lib/catalogKeys";
 import { Dialog } from "@/shared/ui/Dialog";
 import { previewCheckout, previewErrorMessage } from "./api/checkout";
 import { fetchPromptPayQr, QR_URL_TTL_S } from "./api/promptpay";
@@ -32,9 +33,11 @@ export function CheckoutDialog({
   onOpen: () => void;
   onClose: () => void;
 }) {
+  const { storeId } = useActiveStore();
+  const scope = storeScope(userId, storeId);
   const { phase, storageError, submit, retry, reset, newSale, startQr, back } =
-    useCheckout(userId);
-  const { lines } = useCart(userId);
+    useCheckout(scope);
+  const { lines } = useCart(scope);
   const online = useOnline();
   const qc = useQueryClient();
   const [method, setMethod] = useState<PaymentMethod>("cash");
@@ -54,7 +57,7 @@ export function CheckoutDialog({
       phase.name === "awaiting_qr" ||
       phase.name === "failed" ||
       phase.name === "submitting");
-  const q = usePreview(userId, lines, live);
+  const q = usePreview(storeId, scope, lines, live);
   // Never offer figures that are being replaced: while (re)fetching, the preview is "loading".
   const preview: PreviewState = q.isFetching
     ? { status: "loading" }
@@ -66,7 +69,11 @@ export function CheckoutDialog({
   const total =
     preview.status === "ready" ? preview.preview.total_satang : null;
 
-  const qrQuery = usePromptPayQr(userId, live && method === "promptpay_qr");
+  const qrQuery = usePromptPayQr(
+    storeId,
+    scope,
+    live && method === "promptpay_qr",
+  );
   const qr: QrState = qrQuery.data
     ? qrQuery.data.kind === "ready"
       ? { status: "ready", url: qrQuery.data.url }
@@ -82,10 +89,10 @@ export function CheckoutDialog({
   const refetch = q.refetch;
   useEffect(() => {
     if (failedCode && needsRefresh(failedCode)) {
-      void qc.invalidateQueries({ queryKey: CATALOG_KEY });
+      void qc.invalidateQueries({ queryKey: catalogKey(storeId) });
       void refetch();
     }
-  }, [failedCode, qc, refetch]);
+  }, [failedCode, qc, refetch, storeId]);
 
   function resetInputs() {
     setMethod("cash");
@@ -121,6 +128,7 @@ export function CheckoutDialog({
       if (!ready) return;
       submit(
         makeAttempt({
+          storeId,
           items,
           method: "cash",
           cashReceived: ready.received,
@@ -139,6 +147,7 @@ export function CheckoutDialog({
       return;
     submit(
       makeAttempt({
+        storeId,
         items,
         method: "promptpay_qr",
         cashReceived: 0,
@@ -187,11 +196,16 @@ export function CheckoutDialog({
   );
 }
 
-function usePreview(userId: string, lines: CartLine[], enabled: boolean) {
+function usePreview(
+  storeId: string,
+  scope: string,
+  lines: CartLine[],
+  enabled: boolean,
+) {
   const items = toCheckoutItems(lines);
   return useQuery({
-    queryKey: ["checkout-preview", userId, items],
-    queryFn: () => previewCheckout(items),
+    queryKey: ["checkout-preview", scope, items],
+    queryFn: () => previewCheckout(storeId, items),
     enabled: enabled && items.length > 0,
     staleTime: 0,
     gcTime: 0,
@@ -201,12 +215,12 @@ function usePreview(userId: string, lines: CartLine[], enabled: boolean) {
 }
 
 // The QR is signed for QR_URL_TTL_S; re-sign a minute early while the QR step is on screen, and again
-// on focus. Nothing is cached across users (key includes the user id) or persisted.
-function usePromptPayQr(userId: string, enabled: boolean) {
+// on focus. Nothing is cached across users or Stores (the key holds the user + Store scope) or persisted.
+function usePromptPayQr(storeId: string, scope: string, enabled: boolean) {
   const refreshMs = (QR_URL_TTL_S - 60) * 1000;
   return useQuery({
-    queryKey: ["promptpay-qr", userId],
-    queryFn: fetchPromptPayQr,
+    queryKey: ["promptpay-qr", scope],
+    queryFn: () => fetchPromptPayQr(storeId),
     enabled,
     staleTime: refreshMs,
     refetchInterval: refreshMs,

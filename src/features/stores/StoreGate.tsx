@@ -1,0 +1,169 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { ActiveStoreProvider } from "@/shared/lib/activeStore";
+import { AppHeader } from "@/shared/ui/AppHeader";
+import { Button } from "@/shared/ui/Button";
+import { useMyStores } from "./api/useMyStores";
+import {
+  decideSwitch,
+  resolveActiveStore,
+  toActiveStore,
+} from "./domain/stores";
+import { readStorePreference, writeStorePreference } from "./storePreference";
+
+import { SwitcherContext, type Switcher } from "./switcherContext";
+
+function Screen({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-col gap-6 p-4 sm:p-6">
+      <AppHeader />
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 pb-8">
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function Card({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="shadow-ambient space-y-4 rounded-lg border border-border/40 bg-card p-6 text-center">
+      <h2 className="text-2xl font-bold">{title}</h2>
+      {body && <p className="text-muted-foreground">{body}</p>}
+      <div className="flex flex-col gap-3">{children}</div>
+    </div>
+  );
+}
+
+// Nothing below this gate renders without a Store the database itself listed for this user (my_stores()).
+// UX and cache scoping only: every RPC and table policy re-checks membership in the database.
+export function StoreGate({
+  userId,
+  switchBlocked,
+  switchAccount,
+  children,
+}: {
+  userId: string;
+  /** True while a sale is being sent, unconfirmed or awaiting the customer's QR payment. */
+  switchBlocked: boolean;
+  /** Offered when this account cannot continue (no Store). */
+  switchAccount: ReactNode;
+  children: ReactNode;
+}) {
+  const qc = useQueryClient();
+  const query = useMyStores(userId);
+  const [picked, setPicked] = useState<string | null>(() =>
+    readStorePreference(userId),
+  );
+  const stores = query.data;
+  const current = stores ? resolveActiveStore(stores, picked) : null;
+  const currentId = current?.store_id ?? null;
+
+  const select = useCallback(
+    (storeId: string) => {
+      const decision = decideSwitch(
+        stores ?? [],
+        currentId,
+        storeId,
+        switchBlocked,
+      );
+      if (decision === "blocked" || decision === "unknown_store") return false;
+      if (decision === "same") return true;
+      // Drop the previous Store's cached data so it cannot show up (or sit in memory) under the new one.
+      if (currentId)
+        qc.removeQueries({
+          predicate: (q) =>
+            q.queryKey.some(
+              (k) => typeof k === "string" && k.includes(currentId),
+            ),
+        });
+      writeStorePreference(userId, storeId);
+      setPicked(storeId);
+      return true;
+    },
+    [switchBlocked, stores, currentId, qc, userId],
+  );
+
+  const active = useMemo(
+    () => (current && stores ? toActiveStore(current, stores.length) : null),
+    [current, stores],
+  );
+  const switcher = useMemo<Switcher | null>(
+    () =>
+      active && stores
+        ? { stores, active, select, blocked: switchBlocked }
+        : null,
+    [active, stores, select, switchBlocked],
+  );
+
+  if (query.isPending)
+    return (
+      <Screen>
+        <p
+          role="status"
+          className="flex items-center justify-center gap-2 text-muted-foreground"
+        >
+          <Loader2 className="size-5 animate-spin" aria-hidden /> Loading your
+          stores…
+        </p>
+      </Screen>
+    );
+  if (query.isError || !stores)
+    return (
+      <Screen>
+        <Card
+          title="Could not load your stores"
+          body="Check the connection and try again."
+        >
+          <Button onClick={() => void query.refetch()}>Try again</Button>
+          {switchAccount}
+        </Card>
+      </Screen>
+    );
+  if (stores.length === 0)
+    return (
+      <Screen>
+        <Card
+          title="No store access"
+          body="This account is not an active member of any store. Ask the owner to add you, or sign in with another account."
+        >
+          {switchAccount}
+        </Card>
+      </Screen>
+    );
+  if (!active || !switcher)
+    return (
+      <Screen>
+        <Card
+          title="Choose a store"
+          body="You can switch later from the account menu."
+        >
+          {stores.map((s) => (
+            <Button
+              key={s.store_id}
+              variant="secondary"
+              onClick={() => select(s.store_id)}
+            >
+              {s.name}
+            </Button>
+          ))}
+        </Card>
+      </Screen>
+    );
+  return (
+    <SwitcherContext.Provider value={switcher}>
+      {/* Keyed by Store: every screen below remounts on a switch, so no component state survives into the other Store. */}
+      <ActiveStoreProvider key={active.storeId} value={active}>
+        {children}
+      </ActiveStoreProvider>
+    </SwitcherContext.Provider>
+  );
+}

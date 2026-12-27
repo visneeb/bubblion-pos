@@ -7,11 +7,12 @@ import {
   type CartLine,
 } from "./domain/cart";
 
-// One cart per authenticated user id, persisted under its own key. The store is bound to exactly one
-// owner at a time; binding another user (or none) swaps the in-memory lines synchronously, and
+// One cart per authenticated user AND Store (the "scope", see storeScope), persisted under its own key. The
+// store is bound to exactly one scope at a time; binding another user (or none) swaps the in-memory lines synchronously, and
 // mutations without an owner are ignored. No timers or async here, so rapid account switching cannot
 // write one user's lines under another user's key.
-const storageKey = (uid: string) => `bubblion:cart:v1:${uid}`;
+export const cartStorageKey = (scope: string) => `bubblion:cart:v1:${scope}`;
+const storageKey = cartStorageKey;
 
 function load(uid: string): CartLine[] {
   try {
@@ -70,9 +71,9 @@ export const useCartStore = create<CartState>()((set, get) => {
   };
 });
 
-/** The signed-in user's lines. Empty unless the store is bound to this exact user. */
-export function useCart(uid: string) {
+/** The lines of one user in one Store. Empty unless the store is bound to this exact scope. */
+export function useCart(scope: string) {
   const s = useCartStore();
-  const mine = s.ownerId === uid;
+  const mine = s.ownerId === scope;
   return { ...s, lines: mine ? s.lines : [], locked: mine && s.locked };
 }

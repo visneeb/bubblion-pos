@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogProduct } from "@/features/products";
+import { ActiveStoreProvider } from "@/shared/lib/activeStore";
 import { resolveCart } from "./domain/cart";
 
 const q = vi.hoisted(() => ({
@@ -59,7 +60,13 @@ const p = (over: Partial<CatalogProduct> = {}): CatalogProduct => ({
   ...over,
 });
 const page = () =>
-  renderToStaticMarkup(createElement(RegisterPage, { userId: "u1" }));
+  renderToStaticMarkup(
+    createElement(
+      ActiveStoreProvider,
+      { value: { storeId: "s1", name: "Store 1", role: "seller", storeCount: 1 } },
+      createElement(RegisterPage, { userId: "u1" }),
+    ),
+  );
 
 beforeEach(() => {
   q.state = {

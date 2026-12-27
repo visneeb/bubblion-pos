@@ -151,6 +151,9 @@ export const QR_WARNING =
 // guid, not uuid: zod's uuid() enforces RFC version bits, which the seeded local ids (…00b1) lack; the server regex is just hex groups.
 export const attemptSchema = z.object({
   key: z.guid(),
+  // The Store the sale belongs to. A stored attempt is only ever resent to ITS Store (the server also
+  // refuses a key that was used in another Store).
+  storeId: z.guid(),
   items: z
     .array(
       z.object({
@@ -171,6 +174,7 @@ export type Attempt = z.infer<typeof attemptSchema>;
  */
 export function makeAttempt(
   args: {
+    storeId: string;
     items: CheckoutItem[];
     method: PaymentMethod;
     /** Ignored (sent as 0) for PromptPay: the RPC only reads it for cash. */
@@ -187,12 +191,18 @@ export function makeAttempt(
   };
 }
 
-/** Saved attempt from storage, or null for anything malformed. */
-export function parseStoredAttempt(raw: string | null): Attempt | null {
+/**
+ * Saved attempt from storage, or null for anything malformed or saved for another Store.
+ * `storeId` is the Store of the scope being restored.
+ */
+export function parseStoredAttempt(
+  raw: string | null,
+  storeId: string,
+): Attempt | null {
   if (raw === null) return null;
   try {
     const r = attemptSchema.safeParse(JSON.parse(raw));
-    return r.success ? r.data : null;
+    return r.success && r.data.storeId === storeId ? r.data : null;
   } catch {
     return null;
   }
@@ -281,7 +291,7 @@ const INFO: Record<CheckoutErrorCode, Info> = {
   },
   FORBIDDEN: {
     message:
-      "This account can’t make sales. Switch to an active seller account. The cart is kept.",
+      "This account can’t make sales in this store. Switch store or account. The cart is kept.",
     refresh: false,
   },
 };
