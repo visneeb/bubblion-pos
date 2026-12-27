@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { parseScope } from "@/shared/lib/activeStore";
-import { submitCheckout } from "./api/checkout";
-import { parseStoredAttempt, type Attempt } from "./domain/checkout";
+import { findOrderByKey, submitCheckout } from "./api/checkout";
+import {
+  discardWaitMs,
+  parseStoredAttempt,
+  type Attempt,
+} from "./domain/checkout";
 import {
   cartFrozen,
   initialPhase,
@@ -63,6 +67,12 @@ type CheckoutState = {
   submit: (attempt: Attempt, online: boolean) => void;
   /** Resend the stored unconfirmed attempt, untouched. */
   retry: (online: boolean) => void;
+  /**
+   * Leave "unconfirmed" WITHOUT a server answer to the sale, only after a read-back by the SAME key found no order.
+   * "exists": a sale was recorded (use retry to load it); "uncertain": the server could not say (e.g. membership
+   * revoked): nothing changes; "too_soon": the lost request might still be running. The cart is never cleared.
+   */
+  discard: () => Promise<"discarded" | "exists" | "uncertain" | "too_soon">;
   /** Customer chose PromptPay: show the QR. Creates nothing in the database. */
   startQr: () => void;
   /** Back from the QR step to the payment choice. */
@@ -136,6 +146,18 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
         get().ownerId,
         true,
       ),
+    discard: async () => {
+      const { ownerId, phase } = get();
+      if (!ownerId || phase.name !== "unconfirmed") return "uncertain";
+      if (discardWaitMs(phase.attempt, Date.now()) > 0) return "too_soon";
+      const found = await findOrderByKey(phase.attempt.storeId, phase.attempt.key);
+      // the owner or the phase may have changed while waiting for the server
+      if (get().ownerId !== ownerId || get().phase !== phase) return "uncertain";
+      if (found !== "none") return found;
+      clearAttempt(ownerId);
+      dispatch({ type: "DISCARD" });
+      return "discarded";
+    },
     startQr: () => dispatch({ type: "START_QR" }),
     back: () => dispatch({ type: "BACK" }),
     reset: () => {

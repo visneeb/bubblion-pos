@@ -7,6 +7,7 @@ import { ActiveStoreProvider, type StoreRole } from "@/shared/lib/activeStore";
 
 const state = vi.hoisted(() => ({ online: true }));
 vi.mock("@/shared/hooks/useOnline", () => ({ useOnline: () => state.online }));
+vi.mock("@/shared/ui/AppHeader", () => ({ AppHeader: () => null })); // browser-only (theme toggle), pulled in via the stores feature
 vi.mock("@/shared/lib/supabase", () => ({ supabase: {} }));
 
 const { QrSettings } = await import("./QrSettings");
@@ -38,7 +39,7 @@ function render(
       null,
       createElement(
         ActiveStoreProvider,
-        { value: { storeId: STORE, name: "Store", role, storeCount: 1 } },
+        { value: { storeId: STORE, name: "Store", role, storeCount: 1, archived: false } },
         createElement(QueryClientProvider, { client: qc }, el),
       ),
     ),

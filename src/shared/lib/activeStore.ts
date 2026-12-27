@@ -9,6 +9,8 @@ export type ActiveStore = {
   role: StoreRole;
   /** How many Stores the user can use (1: a pre-M6 cart/sale on this device belongs to this Store). */
   storeCount: number;
+  /** stores.is_active = false: read-only history. The database refuses every write (STORE_ARCHIVED); this only shows why. */
+  archived: boolean;
 };
 
 const ActiveStoreContext = createContext<ActiveStore | null>(null);

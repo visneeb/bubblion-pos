@@ -6,8 +6,8 @@ import {
   toActiveStore,
 } from "./stores";
 
-const A = { store_id: "a", name: "A", role: "owner" as const };
-const B = { store_id: "b", name: "B", role: "seller" as const };
+const A = { store_id: "a", name: "A", role: "owner" as const, is_active: true };
+const B = { store_id: "b", name: "B", role: "seller" as const, is_active: true };
 
 describe("resolveActiveStore", () => {
   it("no membership: nothing to use", () => {
@@ -57,6 +57,7 @@ describe("parseMyStores", () => {
       name: "B",
       role: "seller",
       storeCount: 2,
+      archived: false,
     });
   });
 });

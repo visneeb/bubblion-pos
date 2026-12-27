@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { supabase } from "@/shared/lib/supabase";
 import {
   errorMessage,
@@ -30,6 +31,28 @@ export function previewErrorMessage(err: unknown): string {
   return code
     ? errorMessage(code)
     : "Couldn’t load the order total. Check your connection and try again.";
+}
+
+/**
+ * Read-only: does a sale with this key exist? "exists" / "none" are server answers; anything else (refused because the
+ * membership is gone, offline, an unreadable body) is "uncertain" and never allows a discard.
+ */
+export async function findOrderByKey(
+  storeId: string,
+  key: string,
+): Promise<"exists" | "none" | "uncertain"> {
+  try {
+    const { data, error } = await supabase.rpc("find_order_by_request_key", {
+      p_store_id: storeId,
+      p_key: key,
+    });
+    if (error) return "uncertain";
+    const r = z.object({ found: z.boolean() }).safeParse(data);
+    if (!r.success) return "uncertain";
+    return r.data.found ? "exists" : "none";
+  } catch {
+    return "uncertain";
+  }
 }
 
 /**

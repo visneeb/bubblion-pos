@@ -7,6 +7,7 @@ export const myStoreSchema = z.object({
   store_id: z.string(),
   name: z.string(),
   role: z.enum(["owner", "seller"]),
+  is_active: z.boolean(),
 });
 export type MyStore = z.infer<typeof myStoreSchema>;
 
@@ -31,6 +32,7 @@ export const toActiveStore = (s: MyStore, storeCount: number): ActiveStore => ({
   name: s.name,
   role: s.role,
   storeCount,
+  archived: !s.is_active,
 });
 
 export type SwitchDecision = "blocked" | "unknown_store" | "same" | "switch";

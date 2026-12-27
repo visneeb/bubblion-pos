@@ -17,6 +17,8 @@ const BY_CODE: Record<string, string> = {
   IMAGE_CHANGED:
     "This image was changed by someone else. Reload and try again.",
   UPLOAD_FAILED: "The photo could not be uploaded. Check the connection and try again.",
+  STORE_ARCHIVED:
+    "This store is archived and read-only. An owner can unarchive it.",
   NOT_SAVED:
     "Nothing was saved. The item may have been removed or you may not have access.",
 };

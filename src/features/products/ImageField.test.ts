@@ -23,7 +23,7 @@ const render = (props: Partial<Parameters<typeof ImageField>[0]> = {}) =>
   renderToStaticMarkup(
     createElement(
       ActiveStoreProvider,
-      { value: { storeId: "s1", name: "Store", role: "owner", storeCount: 1 } },
+      { value: { storeId: "s1", name: "Store", role: "owner", storeCount: 1, archived: false } },
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },

@@ -1,6 +1,7 @@
 import { Navigate } from "react-router";
 import type { Profile } from "@/features/auth/api/useProfile";
 import { useActiveStore } from "@/shared/lib/activeStore";
+import { StoreArchive } from "@/features/stores";
 import { canManageQr } from "./domain/qr";
 import { QrSettings } from "./QrSettings";
 
@@ -19,6 +20,7 @@ export function SettingsPage({ profile }: { profile: Profile }) {
         </p>
       </div>
       <QrSettings />
+      <StoreArchive userId={profile.id} />
     </div>
   );
 }

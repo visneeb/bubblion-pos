@@ -19,8 +19,8 @@ const { StoreGate } = await import("./StoreGate");
 const { myStoresKey } = await import("./api/useMyStores");
 const { useActiveStore } = await import("@/shared/lib/activeStore");
 
-const A = { store_id: "a", name: "Comic Square", role: "owner" as const };
-const B = { store_id: "b", name: "Second Booth", role: "seller" as const };
+const A = { store_id: "a", name: "Comic Square", role: "owner" as const, is_active: true };
+const B = { store_id: "b", name: "Second Booth", role: "seller" as const, is_active: true };
 
 function Probe() {
   const s = useActiveStore();
@@ -81,6 +81,19 @@ describe("StoreGate", () => {
     expect(html).toContain("Choose a store");
     expect(html).not.toContain("someone-elses-store");
     expect(html).not.toContain("ACTIVE:");
+  });
+  it("an archived Store is shown read-only: banner, still the active Store, Owner gets Unarchive, Seller does not", () => {
+    const owner = render([{ ...A, is_active: false }]);
+    expect(owner).toContain("ACTIVE:a:owner:1");
+    expect(owner).toContain("is archived");
+    expect(owner).toContain("Unarchive");
+    const seller = render([{ ...B, is_active: false }]);
+    expect(seller).toContain("is archived");
+    expect(seller).toContain("An owner can unarchive it");
+    expect(seller).not.toContain(">Unarchive<");
+  });
+  it("an active Store has no archive banner", () => {
+    expect(render([A])).not.toContain("is archived");
   });
   it("a remembered Store whose membership ended falls back to the only remaining Store", () => {
     mem.set("bubblion:active-store:v1:u1", "b");

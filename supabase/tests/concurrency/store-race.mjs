@@ -276,6 +276,68 @@ try {
     }
   });
 
+  await test("10. archive races checkout and stock adjustment (separate sessions, 25 rounds): every write either commits before the archive or is refused with STORE_ARCHIVED", async () => {
+    const F = await createStore(admin, `sr-arch-${run}`);
+    newStores.push(F);
+    const owner = await createMember(admin, { storeId: F, role: "owner", tag: "sr-ao" });
+    const sellerF = await createMember(admin, { storeId: F, tag: "sr-as" });
+    users.push(owner, sellerF);
+    for (let r = 0; r < 25; r++) {
+      await admin.query("update public.stores set is_active = true where id = $1", [F]);
+      const v = await newVariant(F, 50);
+      const [arch, c1, c2, c3, adj1, adj2] = await Promise.all([
+        rpc(holders[0], owner, "select public.set_store_active($1::uuid, false) as r", [F], "set_store_active"),
+        checkout(holders[1], sellerF, F, cart([v, 1])),
+        checkout(holders[2], sellerF, F, cart([v, 1])),
+        checkout(holders[3], sellerF, F, cart([v, 1])),
+        adjust(holders[4], sellerF, F, v, "add", 2),
+        adjust(holders[5], sellerF, F, v, "remove", 1),
+      ]);
+      assert.ok(arch.ok, JSON.stringify(arch));
+      const writes = [c1, c2, c3, adj1, adj2];
+      for (const w of writes)
+        assert.ok(w.ok || w.code === "STORE_ARCHIVED", `round ${r}: unexpected ${JSON.stringify(w)}`);
+      const sold = [c1, c2, c3].filter((w) => w.ok).length;
+      const orders = await one(
+        "select count(*)::int n from public.orders o join public.order_items i on i.order_id = o.id where i.variant_id = $1",
+        [v],
+      );
+      assert.equal(orders.n, sold, "an order exists for every OK checkout and for no refused one");
+      assert.equal((await one("select is_active from public.stores where id = $1", [F])).is_active, false);
+      const before = await balanced(v, F);
+      // nothing can sneak in after the archive has committed
+      const late = await checkout(holders[6], sellerF, F, cart([v, 1]));
+      assert.equal(late.code, "STORE_ARCHIVED");
+      assert.equal(await balanced(v, F), before, "stock unchanged after the archive");
+    }
+  });
+
+  await test("11. archive / unarchive toggled concurrently with checkouts (20 rounds): the books always balance", async () => {
+    const F = await createStore(admin, `sr-flip-${run}`);
+    newStores.push(F);
+    const owner = await createMember(admin, { storeId: F, role: "owner", tag: "sr-fo" });
+    const sellerF = await createMember(admin, { storeId: F, tag: "sr-fs" });
+    users.push(owner, sellerF);
+    for (let r = 0; r < 20; r++) {
+      await admin.query("update public.stores set is_active = true where id = $1", [F]);
+      const v = await newVariant(F, 30);
+      const out = await Promise.all([
+        rpc(holders[0], owner, "select public.set_store_active($1::uuid, false) as r", [F], "set_store_active"),
+        rpc(holders[1], owner, "select public.set_store_active($1::uuid, true) as r", [F], "set_store_active"),
+        rpc(holders[2], owner, "select public.set_store_active($1::uuid, false) as r", [F], "set_store_active"),
+        checkout(holders[3], sellerF, F, cart([v, 1])),
+        checkout(holders[4], sellerF, F, cart([v, 1])),
+        adjust(holders[5], sellerF, F, v, "add", 1),
+      ]);
+      assert.ok(out.slice(0, 3).every((q) => q.ok), JSON.stringify(out.slice(0, 3)));
+      for (const w of out.slice(3)) assert.ok(w.ok || w.code === "STORE_ARCHIVED", JSON.stringify(w));
+      const sold = out.slice(3, 5).filter((w) => w.ok).length;
+      const o = await one("select count(*)::int n from public.order_items where variant_id = $1", [v]);
+      assert.equal(o.n, sold);
+      await balanced(v, F);
+    }
+  });
+
   await test("global: no cross-Store rows, no negative stock, no idle transactions, no deadlock/serialization failures", async () => {
     const x = await one(
       `select

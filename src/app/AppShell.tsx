@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Outlet, useLocation } from "react-router";
 import type { Profile } from "@/features/auth/api/useProfile";
+import { useActiveStore } from "@/shared/lib/activeStore";
 import { useEnter } from "@/shared/hooks/useEnter";
 import { AppHeader } from "@/shared/ui/AppHeader";
 import { NavBar } from "./NavBar";
@@ -8,10 +9,14 @@ import { NavBar } from "./NavBar";
 // Remounted per route (see key below) so each screen fades in.
 function Page() {
   const ref = useRef<HTMLElement>(null);
+  const { archived } = useActiveStore();
   useEnter(ref, true, { y: 0, duration: 0.18 });
   return (
     <main ref={ref} className="mx-auto w-full max-w-5xl flex-1">
-      <Outlet />
+      {/* Archived Store: every button and field below is disabled (a sale already in progress lives in a dialog, outside this). The banner says why; the database refuses the writes regardless. */}
+      <fieldset disabled={archived} className="m-0 min-w-0 border-0 p-0">
+        <Outlet />
+      </fieldset>
     </main>
   );
 }

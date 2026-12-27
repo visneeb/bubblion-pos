@@ -35,8 +35,17 @@ export function CheckoutDialog({
 }) {
   const { storeId } = useActiveStore();
   const scope = storeScope(userId, storeId);
-  const { phase, storageError, submit, retry, reset, newSale, startQr, back } =
-    useCheckout(scope);
+  const {
+    phase,
+    storageError,
+    submit,
+    retry,
+    discard,
+    reset,
+    newSale,
+    startQr,
+    back,
+  } = useCheckout(scope);
   const { lines } = useCart(scope);
   const online = useOnline();
   const qc = useQueryClient();
@@ -175,6 +184,7 @@ export function CheckoutDialog({
         onCash={setCash}
         onConfirm={confirm}
         onRetry={() => retry(online)}
+        onDiscard={discard}
         onReload={() => void q.refetch()}
         onBackToCart={close}
         onNewSale={() => {

@@ -115,10 +115,21 @@ describe("checkout machine", () => {
     for (const e of events)
       expect(transition(unconfirmed, e)).toBe(unconfirmed);
   });
-  it("there is no abandon: unconfirmed only leaves through a server answer to the same attempt", () => {
+  it("there is no blind abandon: an unknown event changes nothing; DISCARD (dispatched only after a server read-back) is the one other exit", () => {
     expect(
       transition(unconfirmed, { type: "ABANDON" } as unknown as Event),
     ).toBe(unconfirmed);
+    expect(transition(unconfirmed, { type: "DISCARD" })).toEqual({
+      name: "reviewing",
+    });
+    const submitting = transition(
+      { name: "reviewing" },
+      { type: "SUBMIT", attempt, online: true },
+    );
+    expect(transition(submitting, { type: "DISCARD" })).toBe(submitting);
+    expect(transition({ name: "awaiting_qr" }, { type: "DISCARD" })).toEqual({
+      name: "awaiting_qr",
+    });
     expect(initialPhase(attempt)).toEqual({ name: "unconfirmed", attempt });
   });
   it("on a retry, only codes raised after the server's replay lookup prove no order exists", () => {

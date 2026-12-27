@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { submitCheckout } from "./api/checkout";
+import { findOrderByKey, submitCheckout } from "./api/checkout";
 import {
   CHECKOUT_CODES,
   makeAttempt,
@@ -9,8 +9,12 @@ import {
 import { useCheckoutStore } from "./checkoutStore";
 import { useCartStore } from "./store";
 
-vi.mock("./api/checkout", () => ({ submitCheckout: vi.fn() }));
+vi.mock("./api/checkout", () => ({
+  submitCheckout: vi.fn(),
+  findOrderByKey: vi.fn(),
+}));
 const rpc = vi.mocked(submitCheckout);
+const lookup = vi.mocked(findOrderByKey);
 
 const mem = new Map<string, string>();
 // ok | throws (quota/blocked) | drops (setItem silently does nothing) | absent (no localStorage at all)
@@ -63,6 +67,7 @@ beforeEach(() => {
   storage = "ok";
   mem.clear();
   rpc.mockReset();
+  lookup.mockReset();
   co().bind(null);
   cart().bind(null);
   bindAs("alice");
@@ -546,5 +551,83 @@ describe("Store switching during checkout", () => {
     mem.set("bubblion:checkout:v1:alice", JSON.stringify(mk()));
     co().bind("alice");
     expect(co().phase.name).toBe("reviewing");
+  });
+});
+
+// UI/state logic with a mocked server. That the database refuses a revoked member and replays by key is covered by pgTAP 14.
+describe("guarded discard of an unconfirmed sale", () => {
+  async function unconfirmed() {
+    rpc.mockResolvedValueOnce(unknown);
+    co().submit(mk(), true);
+    await flush();
+    expect(co().phase.name).toBe("unconfirmed");
+    return (co().phase as { attempt: { key: string; createdAt?: number } }).attempt;
+  }
+  const later = (ms: number) => vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms);
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("too soon after sending: refused without asking the server, nothing changes", async () => {
+    const a = await unconfirmed();
+    expect(await co().discard()).toBe("too_soon");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(co().phase.name).toBe("unconfirmed");
+    expect(mem.has(savedKey("alice"))).toBe(true);
+    expect(a.createdAt).toBeTypeOf("number");
+  });
+  it("no order on the server for the ORIGINAL key: the sale is discarded, the cart is kept and unlocked", async () => {
+    const a = await unconfirmed();
+    later(130_000);
+    lookup.mockResolvedValueOnce("none");
+    expect(await co().discard()).toBe("discarded");
+    expect(lookup).toHaveBeenCalledWith(STORE, a.key);
+    expect(co().phase.name).toBe("reviewing");
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(cart().lines).toHaveLength(1);
+    expect(cart().locked).toBe(false);
+  });
+  it("an order exists: refused, attempt kept, a retry then returns it (never deducted twice)", async () => {
+    await unconfirmed();
+    later(130_000);
+    lookup.mockResolvedValueOnce("exists");
+    expect(await co().discard()).toBe("exists");
+    expect(co().phase.name).toBe("unconfirmed");
+    expect(mem.has(savedKey("alice"))).toBe(true);
+    rpc.mockResolvedValueOnce(ok({ ...receipt, replayed: true }));
+    co().retry(true);
+    await flush();
+    expect(co().phase.name).toBe("completed");
+  });
+  it("the server cannot say (revoked membership, offline): refused, attempt and cart untouched", async () => {
+    await unconfirmed();
+    later(130_000);
+    lookup.mockResolvedValueOnce("uncertain");
+    expect(await co().discard()).toBe("uncertain");
+    expect(co().phase.name).toBe("unconfirmed");
+    expect(mem.has(savedKey("alice"))).toBe(true);
+    expect(cart().locked).toBe(true);
+  });
+  it("only an unconfirmed sale can be discarded", async () => {
+    expect(await co().discard()).toBe("uncertain"); // reviewing
+    expect(lookup).not.toHaveBeenCalled();
+  });
+  it("the owner changed while the lookup was in flight: nothing is discarded", async () => {
+    await unconfirmed();
+    later(130_000);
+    lookup.mockImplementationOnce(async () => {
+      bindAs("bob");
+      return "none";
+    });
+    expect(await co().discard()).toBe("uncertain");
+    bindAs("alice");
+    expect(co().phase.name).toBe("unconfirmed");
+    expect(mem.has(savedKey("alice"))).toBe(true);
+  });
+  it("a retry refused with STORE_ARCHIVED (raised after the replay lookup) proves no order: failed, attempt cleared", async () => {
+    await unconfirmed();
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "STORE_ARCHIVED" });
+    co().retry(true);
+    await flush();
+    expect(co().phase.name).toBe("failed");
+    expect(mem.has(savedKey("alice"))).toBe(false);
   });
 });

@@ -63,7 +63,7 @@ const page = () =>
   renderToStaticMarkup(
     createElement(
       ActiveStoreProvider,
-      { value: { storeId: "s1", name: "Store 1", role: "seller", storeCount: 1 } },
+      { value: { storeId: "s1", name: "Store 1", role: "seller", storeCount: 1, archived: false } },
       createElement(RegisterPage, { userId: "u1" }),
     ),
   );

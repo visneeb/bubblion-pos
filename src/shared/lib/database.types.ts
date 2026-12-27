@@ -687,12 +687,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      find_order_by_request_key: {
+        Args: { p_key: string; p_store_id: string };
+        Returns: Json;
+      };
+      set_store_active: {
+        Args: { p_active: boolean; p_store_id: string };
+        Returns: Json;
+      };
       init_store_settings: { Args: { p_store_id: string }; Returns: Json };
       is_active_seller: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean };
       my_stores: {
         Args: Record<PropertyKey, never>;
-        Returns: { name: string; role: string; store_id: string }[];
+        Returns: {
+          is_active: boolean;
+          name: string;
+          role: string;
+          store_id: string;
+        }[];
       };
       preview_checkout: {
         Args: { p_items: Json; p_store_id: string };

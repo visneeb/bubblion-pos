@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { ActiveStoreProvider } from "@/shared/lib/activeStore";
+import { ActiveStoreProvider, type ActiveStore } from "@/shared/lib/activeStore";
 import { AppHeader } from "@/shared/ui/AppHeader";
 import { Button } from "@/shared/ui/Button";
 import { useMyStores } from "./api/useMyStores";
+import { useSetStoreActive } from "./api/useSetStoreActive";
 import {
   decideSwitch,
   holdDuringSale,
@@ -41,6 +42,32 @@ function Card({
       <h2 className="text-2xl font-bold">{title}</h2>
       {body && <p className="text-muted-foreground">{body}</p>}
       <div className="flex flex-col gap-3">{children}</div>
+    </div>
+  );
+}
+
+// Shown in place of the normal screens' write actions (the page body is also disabled): separate from the revoked banner.
+function ArchivedBanner({ userId, active }: { userId: string; active: ActiveStore }) {
+  const unarchive = useSetStoreActive(userId, active.storeId);
+  return (
+    <div
+      role="status"
+      className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-3 bg-warning-container px-4 py-2 text-sm font-medium text-warning-container-foreground"
+    >
+      <span>
+        {active.name} is archived: history is read-only, and sales and changes
+        are switched off.
+        {active.role === "owner" ? "" : " An owner can unarchive it."}
+      </span>
+      {active.role === "owner" && (
+        <Button
+          variant="secondary"
+          disabled={unarchive.isPending}
+          onClick={() => unarchive.mutate(true)}
+        >
+          Unarchive
+        </Button>
+      )}
     </div>
   );
 }
@@ -184,6 +211,7 @@ export function StoreGate({
             {switchAccount}
           </div>
         )}
+        {active.archived && <ArchivedBanner userId={userId} active={active} />}
         {children}
       </ActiveStoreProvider>
     </SwitcherContext.Provider>

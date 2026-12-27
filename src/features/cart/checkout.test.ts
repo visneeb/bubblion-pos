@@ -167,7 +167,9 @@ describe("CheckoutView: cash", () => {
     expect(html).toContain(attempt.key);
     expect(html).toContain("Check again");
     expect(html).not.toContain("Cash received (THB)");
-    expect(html).not.toMatch(/cancel|abandon|discard/i);
+    expect(html).not.toMatch(/cancel|abandon/i);
+    // the only way out without a server answer is the guarded discard (read-back first, explicit confirmation)
+    expect(html).toContain("Discard this sale");
   });
   it("unconfirmed offline: Check again disabled", () => {
     expect(
