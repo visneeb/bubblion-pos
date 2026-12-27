@@ -1,5 +1,10 @@
 begin;
 select plan(46);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 -- M6C-5 step 606: init_store_settings (Owner-only, idempotent) and the legacy QR read isolation. Database authorization tests (RLS / RPC / Storage policies), single session.
 create function public.t_affected(q text) returns int language plpgsql as $f$ declare n int; begin execute q; get diagnostics n = row_count; return n; end $f$;
 select set_config('storage.allow_delete_query', 'true', true);
@@ -81,7 +86,7 @@ reset role;
 select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'the legacy QR object is still there');
 update public.store_members set is_active = false where store_id = 'c3000000-0000-4000-8000-000000000001' and user_id = 'a3000000-0000-4000-8000-000000000002'; select pass('setup: Store 1 Seller membership revoked');
 reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c3000000-0000-4000-8000-000000000001', gen_random_uuid(), '[{"variant_id":"00000000-0000-4000-8000-000000000000","quantity":1}]'::jsonb, 'cash', 100, 100)$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot start a checkout');
+select throws_ok($$select public.t_checkout('c3000000-0000-4000-8000-000000000001', gen_random_uuid(), '[{"variant_id":"00000000-0000-4000-8000-000000000000","quantity":1}]'::jsonb, 'cash', 100, 100)$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot start a checkout');
 select throws_ok($$select public.adjust_stock('c3000000-0000-4000-8000-000000000001', gen_random_uuid(), 'add', 1, 'x')$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot adjust stock');
 select throws_ok($$select public.preview_checkout('c3000000-0000-4000-8000-000000000001', '[]'::jsonb)$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot preview');
 select is((select count(*)::int from public.my_stores() where store_id = 'c3000000-0000-4000-8000-000000000001'), 0, 'my_stores() no longer lists the revoked Store');

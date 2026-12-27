@@ -1,5 +1,10 @@
 begin;
 select plan(102);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 
 -- ---------- fixtures (as postgres) ----------
 insert into auth.users (id, email) values
@@ -51,7 +56,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
             where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
               and p.proname not in ('adjust_stock', 'cancel_order', 'checkout', 'create_product',
                                     'dashboard_summary', 'is_active_seller', 'is_owner', 'is_store_member', 'is_store_owner',
-                                    'discard_checkout_attempt', 'find_order_by_request_key', 'init_store_settings', 'my_stores', 'set_store_active', 'shares_store_with', 'preview_checkout',
+                                    'begin_checkout_attempt', 'discard_checkout_attempt', 'find_order_by_request_key', 'is_store_member_writable', 'is_store_owner_writable', 't_checkout', 'init_store_settings', 'my_stores', 'set_store_active', 'shares_store_with', 'preview_checkout',
                                     'set_product_active', 'set_variant_active')),
   0, 'authenticated can execute only the intended public functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -184,7 +189,7 @@ select set_config('t.orders', (select count(*) from public.orders)::text, true);
 select public.preview_checkout('ffffffff-0000-4000-8000-0000000000f1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]');
 select is((select count(*) from public.orders)::text, current_setting('t.orders'), 'preview (pending QR) creates no order');
 
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', 99999, 10000) ->> 'replayed',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', 99999, 10000) ->> 'replayed',
   'false', 'QR confirmation creates the order');
 select is((select payment_method || ':' || total_satang || ':' || coalesce(cash_received_satang::text, 'null') || ':' || coalesce(change_given_satang::text, 'null')
             from public.orders where client_request_id = 'c0000000-0000-0000-0000-0000000000a1'),
@@ -197,17 +202,17 @@ select is((select count(*)::int from public.stock_movements m join public.order_
   1, 'one sale movement linked to the order item');
 select is((select stock from public.product_variants where id = 'bbbbbbbb-0000-0000-0000-000000000001'), 9, 'stock deducted once');
 
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', null, 10000) ->> 'replayed',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', null, 10000) ->> 'replayed',
   'true', 'repeated confirmation replays the original order');
 select is((select count(*)::int from public.orders where client_request_id = 'c0000000-0000-0000-0000-0000000000a1'), 1, 'no duplicate order');
 select is((select stock from public.product_variants where id = 'bbbbbbbb-0000-0000-0000-000000000001'), 9, 'replay did not deduct stock again');
 
 select set_config('t.snap', (select (select count(*) from public.orders) || '/' || (select count(*) from public.order_items) || '/'
   || (select count(*) from public.stock_movements) || '/' || (select sum(stock) from public.product_variants)), true);
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a2',
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a2',
   '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1},{"variant_id":"bbbbbbbb-0000-0000-0000-000000000002","quantity":99}]',
   'promptpay_qr', null, 10000)$$, 'OUT_OF_STOCK', 'one short line fails the whole QR checkout');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a3',
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-0000000000a3',
   '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', null, 1)$$,
   'PRICE_CHANGED', 'QR checkout with a stale total fails');
 select is((select (select count(*) from public.orders) || '/' || (select count(*) from public.order_items) || '/'
@@ -264,7 +269,7 @@ select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-3333333
 set local role authenticated;
 select is(public.is_active_seller(), false, 'is_active_seller is false');
 select throws_ok($$select public.preview_checkout('ffffffff-0000-4000-8000-0000000000f1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]')$$, 'FORBIDDEN', 'inactive: preview_checkout');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', gen_random_uuid(), '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', null, 10000)$$, 'FORBIDDEN', 'inactive: checkout');
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', gen_random_uuid(), '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'promptpay_qr', null, 10000)$$, 'FORBIDDEN', 'inactive: checkout');
 select throws_ok($$select public.cancel_order('ffffffff-0000-4000-8000-0000000000f1', 'dddddddd-0000-0000-0000-000000000001', 'x')$$, 'FORBIDDEN', 'inactive: cancel_order');
 select throws_ok($$select public.adjust_stock('ffffffff-0000-4000-8000-0000000000f1', 'bbbbbbbb-0000-0000-0000-000000000001', 'add', 1, 'x')$$, 'FORBIDDEN', 'inactive: adjust_stock');
 select throws_ok($$select public.create_product('ffffffff-0000-4000-8000-0000000000f1', '{"name":"Z"}', '[{"name":"A","sku":"IN-1","price_satang":1}]')$$, 'FORBIDDEN', 'inactive: create_product');

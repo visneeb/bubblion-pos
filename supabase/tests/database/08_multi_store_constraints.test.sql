@@ -1,5 +1,10 @@
 begin;
 select plan(47);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 
 -- M6B-2 (constraints, final shape after 604/605): composite store-consistency keys, per-store uniqueness and per-store
 -- settings. Authorization is the Store membership model. Everything rolls back. Part A signs in as a Seller of Comic Square
@@ -37,7 +42,7 @@ set local role authenticated;
 select lives_ok($$select public.create_product('2529147c-41d1-47e6-a5f9-2f9468254d81', '{"name":"M6B2 Product"}', '[{"name":"V","sku":"M6B2-V1","price_satang":10000,"stock":5}]')$$, 'create_product still works');
 select lives_ok($$select public.adjust_stock('2529147c-41d1-47e6-a5f9-2f9468254d81', (select id from public.product_variants where sku = 'M6B2-V1'), 'add', 3, 'm6b2 test')$$, 'adjust_stock still works');
 select is((select stock from public.product_variants where sku = 'M6B2-V1'), 8, 'adjust_stock added 3');
-select lives_ok($$select public.checkout('2529147c-41d1-47e6-a5f9-2f9468254d81', 'a6b20000-0000-0000-0000-000000000001',
+select lives_ok($$select public.t_checkout('2529147c-41d1-47e6-a5f9-2f9468254d81', 'a6b20000-0000-0000-0000-000000000001',
   (select jsonb_build_array(jsonb_build_object('variant_id', id, 'quantity', 2)) from public.product_variants where sku = 'M6B2-V1'),
   'cash', 30000, 20000)$$, 'checkout still works');
 select is((select stock from public.product_variants where sku = 'M6B2-V1'), 6, 'checkout deducted 2');

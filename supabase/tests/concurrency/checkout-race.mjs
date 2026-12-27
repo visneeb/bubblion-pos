@@ -24,6 +24,7 @@ const cart = (...lines) =>
   JSON.stringify(
     lines.map(([variant_id, quantity]) => ({ variant_id, quantity })),
   );
+const REGISTER = "select public.begin_checkout_attempt($1::uuid, $2::uuid)"; // 609: register the key first (same transaction)
 const CHECKOUT =
   "select public.checkout($1::uuid, $2::uuid, $3::jsonb, 'promptpay_qr', null, $4::bigint) as r";
 
@@ -31,6 +32,7 @@ const CHECKOUT =
 async function checkout(client, uid, items, price, requestId = randomUUID()) {
   await begin(client, uid);
   try {
+    await client.query(REGISTER, [storeId, requestId]);
     const { rows } = await client.query(CHECKOUT, [storeId, requestId, items, price]);
     await client.query("commit");
     return { ok: true, replayed: rows[0].r.replayed };
@@ -120,7 +122,9 @@ try {
   await test("deterministic: B blocks on the row lock until A commits, then sees stock 0", async () => {
     const v = await newVariant(1);
     await begin(conns[0], sellers[0]);
-    const a = await conns[0].query(CHECKOUT, [storeId, randomUUID(), cart([v, 1]), 100]); // A holds the row lock, uncommitted
+    const aKey = randomUUID();
+    await conns[0].query(REGISTER, [storeId, aKey]);
+    const a = await conns[0].query(CHECKOUT, [storeId, aKey, cart([v, 1]), 100]); // A holds the row lock, uncommitted
     assert.equal(a.rows[0].r.replayed, false);
 
     let bSettled = false;

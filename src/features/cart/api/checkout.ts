@@ -6,6 +6,7 @@ import {
   previewSchema,
   CHECKOUT_CODES,
   type Attempt,
+  type CheckoutErrorCode,
   type CheckoutItem,
   type Outcome,
   type Preview,
@@ -78,10 +79,40 @@ export async function discardAttempt(
 }
 
 /**
- * Sends one attempt, exactly as stored. Never throws: anything that is not a recognised server answer
- * is reported as "unknown" so the caller keeps the attempt (and its key) for a same-payload retry.
+ * Registers the attempt's key for this seller + Store (migration 609). The server only checks out and discards keys it
+ * knows, so this commits BEFORE checkout is sent. Idempotent (same key, same seller + Store). Never throws.
  */
-export async function submitCheckout(attempt: Attempt): Promise<Outcome> {
+async function registerAttempt(
+  attempt: Attempt,
+): Promise<{ kind: "ok" } | { kind: "rejected"; code: CheckoutErrorCode } | { kind: "unknown" }> {
+  try {
+    const { data, error } = await supabase.rpc("begin_checkout_attempt", {
+      p_store_id: attempt.storeId,
+      p_key: attempt.key,
+    });
+    if (error) {
+      const code = CHECKOUT_CODES.find((c) => c === error.message?.trim());
+      return code ? { kind: "rejected", code } : { kind: "unknown" }; // ATTEMPT_BUSY, ISOLATION_UNSUPPORTED, network...
+    }
+    return z.object({ status: z.enum(["registered", "completed"]) }).safeParse(data).success
+      ? { kind: "ok" }
+      : { kind: "unknown" };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+/**
+ * Registers the key, then sends one attempt exactly as stored. Never throws: anything that is not a recognised server
+ * answer is "unknown" so the caller keeps the attempt (and its key) for a same-payload retry.
+ * An unreadable registration answer on the FIRST send means checkout was never sent: that is a definite "not started"
+ * (nothing can exist), but on a RETRY it proves nothing about the earlier send, so it stays unknown.
+ */
+export async function submitCheckout(attempt: Attempt, retry: boolean): Promise<Outcome> {
+  const reg = await registerAttempt(attempt);
+  if (reg.kind === "rejected") return reg;
+  if (reg.kind === "unknown")
+    return retry ? { kind: "unknown" } : { kind: "rejected", code: "ATTEMPT_NOT_STARTED" };
   try {
     const { data, error } = await supabase.rpc("checkout", {
       p_store_id: attempt.storeId,

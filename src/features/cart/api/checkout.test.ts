@@ -4,13 +4,16 @@ import { makeAttempt } from "../domain/checkout";
 const h = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
   result: { data: null as unknown, error: null as unknown },
+  reg: { data: null as unknown, error: null as unknown } as { data: unknown; error: unknown } | "throw",
 }));
 vi.mock("@/shared/lib/supabase", () => ({
   supabase: {
-    rpc: async (fn: string, args: Record<string, unknown>) => (
-      h.calls.push({ fn, args }),
-      h.result
-    ),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      h.calls.push({ fn, args });
+      if (fn !== "begin_checkout_attempt") return h.result;
+      if (h.reg === "throw") throw new Error("offline");
+      return h.reg;
+    },
   },
 }));
 const { previewCheckout, submitCheckout } = await import("./checkout");
@@ -28,6 +31,7 @@ const attempt = makeAttempt({
 beforeEach(() => {
   h.calls = [];
   h.result = { data: null, error: null };
+  h.reg = { data: { status: "registered" }, error: null };
 });
 
 describe("checkout RPC arguments", () => {
@@ -40,8 +44,12 @@ describe("checkout RPC arguments", () => {
     });
   });
   it("checkout sends the attempt's own Store and key, unchanged", async () => {
-    await submitCheckout(attempt);
+    await submitCheckout(attempt, false);
     expect(h.calls[0]).toEqual({
+      fn: "begin_checkout_attempt",
+      args: { p_store_id: A, p_key: attempt.key },
+    });
+    expect(h.calls[1]).toEqual({
       fn: "checkout",
       args: {
         p_store_id: A,
@@ -55,16 +63,50 @@ describe("checkout RPC arguments", () => {
   });
   it("a replay refused for another Store (VALIDATION) is a definite refusal, not 'unknown'", async () => {
     h.result = { data: null, error: { message: "VALIDATION" } };
-    await expect(submitCheckout(attempt)).resolves.toEqual({
+    await expect(submitCheckout(attempt, false)).resolves.toEqual({
       kind: "rejected",
       code: "VALIDATION",
     });
   });
   it("a cross-Store variant (NOT_FOUND) maps to the catalog message", async () => {
     h.result = { data: null, error: { message: "NOT_FOUND" } };
-    await expect(submitCheckout(attempt)).resolves.toEqual({
+    await expect(submitCheckout(attempt, false)).resolves.toEqual({
       kind: "rejected",
       code: "NOT_FOUND",
     });
+  });
+});
+
+describe("registration before checkout (609)", () => {
+  it("registers first, on a completed key too, then checks out", async () => {
+    h.reg = { data: { status: "completed" }, error: null };
+    h.result = { data: null, error: { message: "VALIDATION" } };
+    await submitCheckout(attempt, true);
+    expect(h.calls.map((c) => c.fn)).toEqual(["begin_checkout_attempt", "checkout"]);
+  });
+  it("a known refusal while registering is definite and checkout is never sent", async () => {
+    h.reg = { data: null, error: { message: "ATTEMPT_DISCARDED" } };
+    await expect(submitCheckout(attempt, true)).resolves.toEqual({ kind: "rejected", code: "ATTEMPT_DISCARDED" });
+    expect(h.calls.map((c) => c.fn)).toEqual(["begin_checkout_attempt"]);
+  });
+  it.each([
+    ["an unreadable answer", { data: { status: "?" }, error: null }],
+    ["a busy key (retryable)", { data: null, error: { message: "ATTEMPT_BUSY" } }],
+    ["an unsupported isolation level", { data: null, error: { message: "ISOLATION_UNSUPPORTED" } }],
+    ["a network error", "throw" as const],
+  ])("%s on the FIRST send: not started (definite), checkout never sent", async (_n, reg) => {
+    h.reg = reg;
+    await expect(submitCheckout(attempt, false)).resolves.toEqual({ kind: "rejected", code: "ATTEMPT_NOT_STARTED" });
+    expect(h.calls.map((c) => c.fn)).toEqual(["begin_checkout_attempt"]);
+  });
+  it("the same failures on a RETRY prove nothing: unknown, the attempt is kept", async () => {
+    h.reg = { data: null, error: { message: "ATTEMPT_BUSY" } };
+    await expect(submitCheckout(attempt, true)).resolves.toEqual({ kind: "unknown" });
+    expect(h.calls.map((c) => c.fn)).toEqual(["begin_checkout_attempt"]);
+  });
+  it("sends the same key to both calls", async () => {
+    await submitCheckout(attempt, false);
+    expect(h.calls[0]?.args.p_key).toBe(attempt.key);
+    expect(h.calls[1]?.args.p_client_request_id).toBe(attempt.key);
   });
 });

@@ -1,5 +1,5 @@
 begin;
-select plan(46);
+select plan(50);
 -- M6C-7 step 608: server-side discard of an unresolved sale. Database authorization / integrity tests, single session.
 -- The checkout-vs-discard RACES (held transactions, simultaneous starts, killed connections) are in
 -- supabase/tests/concurrency/attempt-race.mjs, with separate connections.
@@ -10,6 +10,9 @@ insert into public.products (id, store_id, name) values ('b5000000-0000-4000-800
 insert into public.product_variants (id, store_id, product_id, name, sku, price_satang, stock) values ('b5000000-0000-4000-8000-000000000002','c5000000-0000-4000-8000-000000000001','b5000000-0000-4000-8000-000000000001','v','ATT-1',1000,10),('b5000000-0000-4000-8000-000000000004','c5000000-0000-4000-8000-000000000002','b5000000-0000-4000-8000-000000000003','v','ATT-T',1000,10);
 
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
+select lives_ok($$select public.begin_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001')$$, 'registered 1');
+select lives_ok($$select public.begin_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000002')$$, 'registered 2');
+select lives_ok($$select public.begin_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000004')$$, 'registered 4');
 select is((public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001') ->> 'status'), 'discarded', 'an unresolved sale with no order is discarded');
 select is((public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001') ->> 'status'), 'discarded', 'discarding again is idempotent');
 reset role;
@@ -22,13 +25,13 @@ reset role;
 select is((select count(*)::int from public.orders where client_request_id='d5000000-0000-4000-8000-000000000001'), 0, 'still no order');
 select is((select stock from public.product_variants where id='b5000000-0000-4000-8000-000000000002'), 10, 'and no stock moved');
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001','[{"variant_id":"b5000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'VALIDATION', 'another seller using that key gets the generic VALIDATION');
+select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001','[{"variant_id":"b5000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'ATTEMPT_UNREGISTERED', 'another seller cannot check out a key registered by someone else');
 select throws_ok($$select public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001')$$, 'P0001', 'VALIDATION', 'another seller cannot discard it either (generic)');
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$select public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000001')$$, 'P0001', 'VALIDATION', 'an Owner has no power over a seller attempt');
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000005","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$select public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000002','d5000000-0000-4000-8000-000000000001')$$, 'P0001', 'VALIDATION', 'the same key in another Store is refused');
-select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000002','d5000000-0000-4000-8000-000000000001','[{"variant_id":"b5000000-0000-4000-8000-000000000004","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'VALIDATION', 'and cannot be used to check out there');
+select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000002','d5000000-0000-4000-8000-000000000001','[{"variant_id":"b5000000-0000-4000-8000-000000000004","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'ATTEMPT_UNREGISTERED', 'and cannot be used to check out there');
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
 select is((public.checkout('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000002','[{"variant_id":"b5000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, false, 'a normal checkout still works');
 select is((public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000002') ->> 'status'), 'completed', 'discarding a completed sale is refused: it reports the existing sale');
@@ -60,7 +63,8 @@ reset role;
 update public.stores set is_active=false where id='c5000000-0000-4000-8000-000000000001'; select pass('setup: Store S archived');
 reset role; select set_config('request.jwt.claims', '{"sub":"a5000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
 select is((public.discard_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000004') ->> 'status'), 'discarded', 'archived Store: a discard still works (it writes no business data)');
-select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000005','[{"variant_id":"b5000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'STORE_ARCHIVED', 'archived Store: a checkout is refused');
+select throws_ok($$select public.begin_checkout_attempt('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000005')$$, 'P0001', 'STORE_ARCHIVED', 'archived Store: a new registration is refused');
+select throws_ok($$select public.checkout('c5000000-0000-4000-8000-000000000001','d5000000-0000-4000-8000-000000000005','[{"variant_id":"b5000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'ATTEMPT_UNREGISTERED', 'archived Store: an unregistered checkout is refused');
 reset role;
 select is((select count(*)::int from public.orders where client_request_id='d5000000-0000-4000-8000-000000000005'), 0, 'archived: no order');
 update public.stores set is_active=true where id='c5000000-0000-4000-8000-000000000001'; select pass('setup: Store S unarchived');

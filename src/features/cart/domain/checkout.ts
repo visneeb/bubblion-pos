@@ -220,6 +220,9 @@ export const CHECKOUT_CODES = [
   "FORBIDDEN",
   "STORE_ARCHIVED",
   "ATTEMPT_DISCARDED",
+  "ATTEMPT_UNREGISTERED",
+  "ATTEMPT_LIMIT",
+  "ATTEMPT_NOT_STARTED", // never sent by the server: the app's own answer when registering the key failed on the first send
 ] as const;
 export type CheckoutErrorCode = (typeof CHECKOUT_CODES)[number];
 
@@ -260,7 +263,21 @@ const PROVES_NO_ORDER = new Set<CheckoutErrorCode>([
   "STORE_ARCHIVED",
   // the sale was closed by a server-side discard: it can never create an order
   "ATTEMPT_DISCARDED",
+  // raised after the replay lookup / the existing-order check, before anything is written
+  "ATTEMPT_UNREGISTERED",
+  "ATTEMPT_LIMIT",
+  "ATTEMPT_NOT_STARTED",
 ]);
+
+/** Refusals raised by checkout itself AFTER the key was registered: the attempt is over, so its registration is closed best-effort. */
+const CLOSES_REGISTRATION = new Set<CheckoutErrorCode>([
+  "NOT_FOUND",
+  "PRODUCT_INACTIVE",
+  "OUT_OF_STOCK",
+  "PRICE_CHANGED",
+  "INSUFFICIENT_CASH",
+]);
+export const closesRegistration = (code: CheckoutErrorCode) => CLOSES_REGISTRATION.has(code);
 export const provesNoOrder = (code: CheckoutErrorCode) =>
   PROVES_NO_ORDER.has(code);
 
@@ -303,6 +320,21 @@ const INFO: Record<CheckoutErrorCode, Info> = {
   STORE_ARCHIVED: {
     message:
       "This store is archived, so it can’t make sales. An owner can unarchive it. The cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_UNREGISTERED: {
+    message:
+      "This sale was not started on the server, so nothing was charged. Review the cart and start a new sale.",
+    refresh: false,
+  },
+  ATTEMPT_LIMIT: {
+    message:
+      "Too many unfinished sales are open for this account. Finish or discard an unconfirmed sale (on any device), then try again. The cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_NOT_STARTED: {
+    message:
+      "Couldn’t start the sale. Check your connection and try again. Nothing was charged and the cart is kept.",
     refresh: false,
   },
   ATTEMPT_DISCARDED: {

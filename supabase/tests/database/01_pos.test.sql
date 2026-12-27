@@ -1,5 +1,10 @@
 begin;
 select plan(27);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 
 -- Store-membership model (M6C-1 604). Independent of the real data: the fixture creates its own Store (S1) with its own
 -- members, so counts and totals are scoped to that Store and the file also passes on a database that holds real orders.
@@ -35,7 +40,7 @@ reset role;
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
 set local role authenticated;
 select is((select count(*)::int from public.products), 0, 'inactive seller sees no rows');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', gen_random_uuid(), '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 10000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', gen_random_uuid(), '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 10000)$$,
   'FORBIDDEN', 'inactive seller cannot check out');
 reset role;
 
@@ -62,21 +67,21 @@ select is((select promptpay_qr_url from public.settings where store_id = 'ffffff
 select is(public.preview_checkout('ffffffff-0000-4000-8000-0000000000f1', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":2},{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]') ->> 'total_satang',
   '30000', 'preview merges duplicate lines and prices from the database');
 
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 9999)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 9999)$$,
   'PRICE_CHANGED', 'stale expected total is rejected');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 5000, 10000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 5000, 10000)$$,
   'INSUFFICIENT_CASH', 'short cash is rejected');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000002","quantity":1}]', 'cash', 5000, 5000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000002","quantity":1}]', 'cash', 5000, 5000)$$,
   'PRODUCT_INACTIVE', 'inactive product is rejected');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":4}]', 'cash', 40000, 40000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":4}]', 'cash', 40000, 40000)$$,
   'OUT_OF_STOCK', 'over-stock is rejected');
 select is((select stock from public.product_variants where id = 'bbbbbbbb-0000-0000-0000-000000000001'), 3,
   'failed checkouts changed nothing');
 
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'cash', 50000, 30000) ->> 'change_given_satang',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'cash', 50000, 30000) ->> 'change_given_satang',
   '20000', 'checkout succeeds with correct change');
 select is((select stock from public.product_variants where id = 'bbbbbbbb-0000-0000-0000-000000000001'), 0, 'stock deducted');
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'cash', 50000, 30000) ->> 'replayed',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c0000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'cash', 50000, 30000) ->> 'replayed',
   'true', 'same client_request_id returns the same order');
 select is((select count(*)::int from public.orders where store_id = 'ffffffff-0000-4000-8000-0000000000f1'), 1, 'retry created no duplicate order');
 

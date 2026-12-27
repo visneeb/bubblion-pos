@@ -1,5 +1,10 @@
 begin;
 select plan(58);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 -- M6C-6 step 607: archived Stores are read-only (STORE_ARCHIVED on every write path), Owner-only archive/unarchive, order lookup by
 -- idempotency key, and the database side of pending-sale recovery. Database authorization / integrity tests, single session
 -- (the archive-vs-write RACES are in supabase/tests/concurrency/store-race.mjs, with separate connections).
@@ -12,7 +17,7 @@ insert into public.products (id, store_id, name) values ('b4000000-0000-4000-800
 insert into public.product_variants (id, store_id, product_id, name, sku, price_satang, stock) values ('b4000000-0000-4000-8000-000000000002','c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000001','v','ARC-1',1000,10),('b4000000-0000-4000-8000-000000000003','c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000001','w','ARC-W',1000,3);
 
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select is((public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, false, 'active Store: checkout works');
+select is((public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, false, 'active Store: checkout works');
 select is((public.adjust_stock('c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000002','add',5,'restock') ->> 'stock')::int, 14, 'active Store: stock adjustment works');
 select lives_ok($$select public.create_product('c4000000-0000-4000-8000-000000000001', '{"name":"New P"}'::jsonb, '[{"name":"v1","sku":"ARC-2","price_satang":500,"stock":1}]'::jsonb)$$, 'active Store: product creation works');
 select lives_ok($$select public.set_product_active('c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000001',true)$$, 'active Store: product activation works');
@@ -35,7 +40,7 @@ reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-
 select is((public.set_store_active('c4000000-0000-4000-8000-000000000001', false) ->> 'is_active')::boolean, false, 'the Owner archives their Store');
 select is((public.set_store_active('c4000000-0000-4000-8000-000000000001', false) ->> 'is_active')::boolean, false, 'archiving again is idempotent');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000002','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'STORE_ARCHIVED', 'archived: checkout is blocked');
+select throws_ok($$select public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000002','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'STORE_ARCHIVED', 'archived: checkout is blocked');
 select throws_ok($$select public.adjust_stock('c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000002','add',1,'x')$$, 'P0001', 'STORE_ARCHIVED', 'archived: stock adjustment is blocked');
 select throws_ok($$select public.create_product('c4000000-0000-4000-8000-000000000001', '{"name":"Blocked"}'::jsonb, '[{"name":"v1","sku":"ARC-3","price_satang":500,"stock":1}]'::jsonb)$$, 'P0001', 'STORE_ARCHIVED', 'archived: product creation is blocked');
 select throws_ok($$select public.set_product_active('c4000000-0000-4000-8000-000000000001','b4000000-0000-4000-8000-000000000001',false)$$, 'P0001', 'STORE_ARCHIVED', 'archived: product activation change is blocked');
@@ -50,7 +55,7 @@ update public.stores set is_active = false where id = 'c4000000-0000-4000-8000-0
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000007","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$select public.init_store_settings('c4000000-0000-4000-8000-000000000003')$$, 'P0001', 'STORE_ARCHIVED', 'archived: settings initialisation is blocked');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select is((public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, true, 'archived: replaying an existing sale still returns it (nothing is written)');
+select is((public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, true, 'archived: replaying an existing sale still returns it (nothing is written)');
 select is((select count(*)::int from public.orders where store_id = 'c4000000-0000-4000-8000-000000000001'), 1, 'archived: a member reads existing orders');
 select is((select count(*)::int from public.order_items where store_id = 'c4000000-0000-4000-8000-000000000001'), 1, 'archived: a member reads sales history');
 select cmp_ok((select count(*)::int from public.product_variants where store_id = 'c4000000-0000-4000-8000-000000000001'), '>=', 1, 'archived: a member reads products and variants');
@@ -71,7 +76,7 @@ select throws_ok($$select public.set_store_active('c4000000-0000-4000-8000-00000
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
 select is((public.set_store_active('c4000000-0000-4000-8000-000000000001', true) ->> 'is_active')::boolean, true, 'the Owner unarchives');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select is((public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000002','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, false, 'after unarchive: checkout works again');
+select is((public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000002','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, false, 'after unarchive: checkout works again');
 select lives_ok($$select public.cancel_order('c4000000-0000-4000-8000-000000000001', (select id from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000002'), 'undo')$$, 'after unarchive: cancelling works again');
 select is((public.find_order_by_request_key('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001') ->> 'found')::boolean, true, 'lookup: a seller finds their own sale');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
@@ -87,19 +92,19 @@ select throws_ok($$select public.find_order_by_request_key('c4000000-0000-4000-8
 reset role;
 update public.store_members set is_active = false where store_id = 'c4000000-0000-4000-8000-000000000001' and user_id = 'a4000000-0000-4000-8000-000000000002'; select pass('setup: the seller membership is revoked');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'FORBIDDEN', 'revoked: retrying the same key is refused (membership first)');
-select throws_ok($$select public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000003','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'promptpay_qr',0,1000)$$, 'P0001', 'FORBIDDEN', 'revoked: PromptPay confirmation (checkout) is refused');
+select throws_ok($$select public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'FORBIDDEN', 'revoked: retrying the same key is refused (membership first)');
+select throws_ok($$select public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000003','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'promptpay_qr',0,1000)$$, 'P0001', 'FORBIDDEN', 'revoked: PromptPay confirmation (checkout) is refused');
 select throws_ok($$select public.find_order_by_request_key('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001')$$, 'P0001', 'FORBIDDEN', 'revoked: the outcome cannot be read back, so it stays uncertain');
 reset role;
 select is((select count(*)::int from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000003'), 0, 'revoked: nothing was created');
 update public.store_members set is_active = true where store_id = 'c4000000-0000-4000-8000-000000000001' and user_id = 'a4000000-0000-4000-8000-000000000002'; select pass('setup: the seller is re-added');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select is((public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, true, 're-added: the original key returns the existing order');
-select is((public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'order_id'), (select id::text from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000001'), 're-added: it is the same order, not a duplicate');
+select is((public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'replayed')::boolean, true, 're-added: the original key returns the existing order');
+select is((public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000) ->> 'order_id'), (select id::text from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000001'), 're-added: it is the same order, not a duplicate');
 select is((select count(*)::int from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000001'), 1, 'still exactly one order for the key');
 select is((select count(*)::int from public.stock_movements where type = 'sale' and variant_id = 'b4000000-0000-4000-8000-000000000002' and order_item_id in (select id from public.order_items where order_id = (select id from public.orders where client_request_id = 'd4000000-0000-4000-8000-000000000001'))), 1, 'stock was deducted once for that sale');
 reset role; select set_config('request.jwt.claims', '{"sub":"a4000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'VALIDATION', 'another seller replaying that key gets the generic VALIDATION');
+select throws_ok($$select public.t_checkout('c4000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','[{"variant_id":"b4000000-0000-4000-8000-000000000002","quantity":1}]'::jsonb,'cash',1000,1000)$$, 'P0001', 'VALIDATION', 'another seller replaying that key gets the generic VALIDATION');
 reset role;
 select * from finish();
 rollback;

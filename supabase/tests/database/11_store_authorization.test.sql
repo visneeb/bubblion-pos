@@ -1,5 +1,10 @@
 begin;
 select plan(114);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 
 -- M6C-1 step 604: Store-scoped authorization (policies, RPCs, immutability). Self-contained: stores A and B, seven users. Everything rolls back.
 insert into auth.users (id, email) values
@@ -99,24 +104,24 @@ select lives_ok($$select public.preview_checkout('c1000000-0000-4000-8000-000000
 select throws_ok($$select public.preview_checkout('c1000000-0000-4000-8000-00000000000b', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]')$$, 'P0001', 'FORBIDDEN', 'preview in another Store is FORBIDDEN');
 select throws_ok($$select public.preview_checkout(null, '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]')$$, 'P0001', 'FORBIDDEN', 'preview with a NULL Store is FORBIDDEN');
 select is((public.preview_checkout('c1000000-0000-4000-8000-00000000000a', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]') -> 'lines' -> 0 ->> 'problem'), 'NOT_FOUND', 'another Store variant in a Store A cart is NOT_FOUND');
-select is((public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":2}]', 'promptpay_qr', null, 2000) ->> 'replayed'), 'false', 'checkout in own Store');
+select is((public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":2}]', 'promptpay_qr', null, 2000) ->> 'replayed'), 'false', 'checkout in own Store');
 select is((select store_id from public.orders where client_request_id = 'f1000000-0000-4000-8000-000000000001'), 'c1000000-0000-4000-8000-00000000000a'::uuid, 'the order carries the Store');
 select is((select count(*)::int from public.order_items i join public.orders o on o.id = i.order_id where o.client_request_id = 'f1000000-0000-4000-8000-000000000001' and i.store_id = 'c1000000-0000-4000-8000-00000000000a'), 1, 'its item carries the Store');
 select is((select count(*)::int from public.stock_movements where store_id = 'c1000000-0000-4000-8000-00000000000a' and type = 'sale' and delta = -2), 1, 'its stock movement carries the Store');
-select is((public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":2}]', 'promptpay_qr', null, 2000) ->> 'replayed'), 'true', 'same-key replay in the same Store works');
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000b', 'f1000000-0000-4000-8000-000000000002', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'checkout in another Store is FORBIDDEN');
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000003', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'NOT_FOUND', 'checkout of another Store variant is NOT_FOUND');
+select is((public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":2}]', 'promptpay_qr', null, 2000) ->> 'replayed'), 'true', 'same-key replay in the same Store works');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000b', 'f1000000-0000-4000-8000-000000000002', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'checkout in another Store is FORBIDDEN');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-000000000003', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'NOT_FOUND', 'checkout of another Store variant is NOT_FOUND');
 select is((select stock from public.product_variants where id = '7a000000-0000-4000-8000-00000000000a'), 8, 'only the own variant stock moved');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000007","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000b', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'VALIDATION', 'another seller key is VALIDATION');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000b', 'f1000000-0000-4000-8000-000000000001', '[{"variant_id":"7b000000-0000-4000-8000-00000000000b","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'VALIDATION', 'another seller key is VALIDATION');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', 'e1000000-0000-4000-8000-00000000000b', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'VALIDATION', 'a key that belongs to a Store B order is VALIDATION');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'e1000000-0000-4000-8000-00000000000b', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'VALIDATION', 'a key that belongs to a Store B order is VALIDATION');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'inactive member: checkout is FORBIDDEN');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'inactive member: checkout is FORBIDDEN');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000004","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'globally inactive profile: checkout is FORBIDDEN');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'globally inactive profile: checkout is FORBIDDEN');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000006","role":"authenticated"}', true); set local role authenticated;
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'account without membership: checkout is FORBIDDEN');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', 'f1000000-0000-4000-8000-0000000000aa', '[{"variant_id":"7a000000-0000-4000-8000-00000000000a","quantity":1}]', 'promptpay_qr', null, 1000)$$, 'P0001', 'FORBIDDEN', 'account without membership: checkout is FORBIDDEN');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$select public.cancel_order('c1000000-0000-4000-8000-00000000000a', '0b000000-0000-4000-8000-00000000000b', 'x')$$, 'P0001', 'NOT_FOUND', 'cancel of another Store order is NOT_FOUND');
 select throws_ok($$select public.cancel_order('c1000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000ff', 'x')$$, 'P0001', 'NOT_FOUND', 'cancel of an unknown order is NOT_FOUND (same answer)');
@@ -175,7 +180,7 @@ select is((select count(*)::int from public.my_stores()), 0, 'my_stores is empty
 -- ================= privileges =================
 reset role; set local role anon;
 select throws_ok($$select public.my_stores()$$, '42501', null, 'anon cannot call my_stores');
-select throws_ok($$select public.checkout('c1000000-0000-4000-8000-00000000000a', gen_random_uuid(), '[]', 'cash', 0, 0)$$, '42501', null, 'anon cannot call checkout');
+select throws_ok($$select public.t_checkout('c1000000-0000-4000-8000-00000000000a', gen_random_uuid(), '[]', 'cash', 0, 0)$$, '42501', null, 'anon cannot call checkout');
 select throws_ok($$select public.shares_store_with('a2000000-0000-4000-8000-000000000002')$$, '42501', null, 'anon cannot call shares_store_with');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$select * from public.price_cart('c1000000-0000-4000-8000-00000000000a', '[]')$$, '42501', null, 'price_cart stays internal');

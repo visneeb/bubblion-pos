@@ -632,17 +632,78 @@ describe("server-side discard of an unconfirmed sale", () => {
     expect(lookup).not.toHaveBeenCalled();
     expect(serverDiscard).not.toHaveBeenCalled();
   });
-  it("the owner changed while the server call was in flight: the local attempt is not cleared", async () => {
+  it("the owner changed while the server call was in flight: the server discarded it, so alice's saved copy is cleared and bob is untouched", async () => {
     await unconfirmed();
     lookup.mockResolvedValueOnce("none");
     serverDiscard.mockImplementationOnce(async () => {
       bindAs("bob");
       return "discarded";
     });
-    expect(await co().discard()).toBe("uncertain");
+    expect(await co().discard()).toBe("discarded");
+    expect(co().phase.name).toBe("reviewing"); // bob's screen, not alice's
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    bindAs("alice");
+    expect(co().phase.name).toBe("reviewing"); // nothing to restore: no misleading "unconfirmed" for a closed key
+  });
+  it("the owner changed and the server says completed or busy: alice's saved attempt is kept", async () => {
+    await unconfirmed();
+    lookup.mockResolvedValue("none");
+    serverDiscard.mockImplementationOnce(async () => {
+      bindAs("bob");
+      return "busy";
+    });
+    expect(await co().discard()).toBe("busy");
+    expect(mem.has(savedKey("alice"))).toBe(true);
     bindAs("alice");
     expect(co().phase.name).toBe("unconfirmed");
+    serverDiscard.mockResolvedValueOnce("completed");
+    expect(await co().discard()).toBe("exists");
     expect(mem.has(savedKey("alice"))).toBe(true);
+  });
+  it("a newer attempt saved meanwhile is never cleared by a discard of the older key", async () => {
+    const a = await unconfirmed();
+    lookup.mockResolvedValueOnce("none");
+    serverDiscard.mockImplementationOnce(async () => {
+      mem.set(savedKey("alice"), JSON.stringify({ ...mk(), key: "55555555-5555-4555-8555-555555555555" }));
+      return "discarded";
+    });
+    expect(await co().discard()).toBe("discarded");
+    expect(JSON.parse(mem.get(savedKey("alice")) ?? "{}").key).not.toBe(a.key);
+  });
+  it("two discard requests for one attempt: the second finds nothing to discard and changes nothing", async () => {
+    await unconfirmed();
+    lookup.mockResolvedValue("none");
+    serverDiscard.mockResolvedValue("discarded");
+    const [x, y] = await Promise.all([co().discard(), co().discard()]);
+    expect([x, y]).toContain("discarded");
+    expect(co().phase.name).toBe("reviewing");
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(cart().lines).toHaveLength(1);
+  });
+  it("uncertain, then a retry recovers the real state: a discarded key ends 'failed' with the cart kept", async () => {
+    await unconfirmed();
+    lookup.mockResolvedValueOnce("none");
+    serverDiscard.mockResolvedValueOnce("uncertain");
+    expect(await co().discard()).toBe("uncertain");
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "ATTEMPT_DISCARDED" });
+    co().retry(true);
+    await flush();
+    expect(co().phase.name).toBe("failed");
+    expect(cart().lines).toHaveLength(1);
+    expect(cart().locked).toBe(false);
+  });
+  it("a definite refusal after registration closes the registration best-effort, a refusal before it does not", async () => {
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "OUT_OF_STOCK" });
+    co().submit(mk(), true);
+    await flush();
+    expect(serverDiscard).toHaveBeenCalledTimes(1);
+    expect(co().phase.name).toBe("failed");
+    serverDiscard.mockClear();
+    co().reset();
+    rpc.mockResolvedValueOnce({ kind: "rejected", code: "ATTEMPT_NOT_STARTED" });
+    co().submit(mk(), true);
+    await flush();
+    expect(serverDiscard).not.toHaveBeenCalled();
   });
   it("a retry of a discarded key (ATTEMPT_DISCARDED) proves no order: failed, attempt cleared", async () => {
     await unconfirmed();

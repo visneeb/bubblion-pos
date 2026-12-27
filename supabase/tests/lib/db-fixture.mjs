@@ -66,6 +66,7 @@ export async function cleanupRun(admin, { storeIds, userIds }) {
   await admin.query("set session_replication_role = replica");
   await admin.query("delete from public.discarded_attempts where store_id = any($1)", [storeIds]);
   await admin.query("set session_replication_role = origin");
+  await admin.query("delete from public.checkout_attempts where store_id = any($1) or seller_id = any($2)", [storeIds, userIds]);
   for (const sql of [
     "delete from public.stock_movements where store_id = any($1)",
     "delete from public.order_items where store_id = any($1)",
@@ -150,6 +151,8 @@ export async function checkoutOnce({ holder, reconnect, admin, uid, storeId, ite
       return await withRetry(op, async () => {
         await begin(holder.c, uid);
         try {
+          // 609: the key is registered first (same transaction here; attempt-race.mjs uses the real two-step flow)
+          await holder.c.query("select public.begin_checkout_attempt($1::uuid, $2::uuid)", [storeId, key]);
           const { rows } = await holder.c.query(SQL, [storeId, key, items, price]);
           await holder.c.query("commit");
           return { ok: true, replayed: rows[0].r.replayed, key };

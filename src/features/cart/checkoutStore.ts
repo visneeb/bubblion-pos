@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { parseScope } from "@/shared/lib/activeStore";
 import { discardAttempt, findOrderByKey, submitCheckout } from "./api/checkout";
 import {
+  closesRegistration,
   parseStoredAttempt,
   type Attempt,
 } from "./domain/checkout";
@@ -89,8 +90,8 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
   };
   const dispatch = (e: Event) => setPhase(transition(get().phase, e));
 
-  async function send(uid: string, attempt: Attempt) {
-    const outcome = await submitCheckout(attempt);
+  async function send(uid: string, attempt: Attempt, retry: boolean) {
+    const outcome = await submitCheckout(attempt, retry);
     const { ownerId, phase } = get();
     if (
       ownerId !== uid ||
@@ -102,7 +103,11 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
     if (outcome.kind === "rejected") {
       dispatch({ type: "REJECTED", code: outcome.code });
       // failed = proven not to exist; otherwise (a retry refused before the replay lookup) it stays saved
-      if (get().phase.name === "failed") clearAttempt(uid);
+      if (get().phase.name === "failed") {
+        clearAttempt(uid);
+        // the attempt is over: close its server registration so it does not count against the open limit (best effort)
+        if (closesRegistration(outcome.code)) void discardAttempt(attempt.storeId, attempt.key);
+      }
       return;
     }
     clearAttempt(uid);
@@ -122,7 +127,7 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
     if (!saved && !isRetry) return set({ storageError: true });
     set({ storageError: false });
     setPhase(next);
-    void send(uid, next.attempt);
+    void send(uid, next.attempt, isRetry);
   };
 
   return {
@@ -153,12 +158,13 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
       const found = await findOrderByKey(phase.attempt.storeId, phase.attempt.key);
       if (found !== "none") return found;
       const res = await discardAttempt(phase.attempt.storeId, phase.attempt.key);
-      // the owner or the phase may have changed while waiting for the server
-      if (get().ownerId !== ownerId || get().phase !== phase) return "uncertain";
       if (res === "completed") return "exists";
       if (res !== "discarded") return res;
-      clearAttempt(ownerId);
-      dispatch({ type: "DISCARD" });
+      // The server closed this key for good, whatever the screen did meanwhile: drop the saved copy of THIS attempt
+      // (checked by key, so another attempt saved since is never touched), even if the owner changed.
+      if (loadAttempt(ownerId)?.key === phase.attempt.key) clearAttempt(ownerId);
+      // Move the screen only if it still shows this attempt for this owner; otherwise a retry settles it (ATTEMPT_DISCARDED).
+      if (get().ownerId === ownerId && get().phase === phase) dispatch({ type: "DISCARD" });
       return "discarded";
     },
     startQr: () => dispatch({ type: "START_QR" }),

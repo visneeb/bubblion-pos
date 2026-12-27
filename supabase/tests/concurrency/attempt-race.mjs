@@ -77,7 +77,23 @@ async function call(h, uid, sql, params, op) {
     return { ok: false, code: e.message, sqlstate: e.sqlstate ?? e.code };
   }
 }
-const checkout = (h, u, st, key, v) => call(h, u, CO, [st.s, key, cart(v)], "checkout");
+// Real flow (609): the key is REGISTERED in its own committed transaction BEFORE checkout / discard is sent.
+const REG = "select public.begin_checkout_attempt($1::uuid,$2::uuid) as r";
+const register = (h, u, st, key) => call(h, u, REG, [st.s, key], "register");
+const checkout = async (h, u, st, key, v) => {
+  const g = await register(h, u, st, key);
+  return g.ok ? call(h, u, CO, [st.s, key, cart(v)], "checkout") : g;
+};
+async function openCheckout(h, uid, st, key, v) {
+  const g = await register(h, uid, st, key);
+  assert.ok(g.ok, JSON.stringify(g));
+  return open(h, uid, CO, [st.s, key, cart(v)]);
+}
+async function openDiscard(h, uid, st, key) {
+  const g = await register(h, uid, st, key);
+  assert.ok(g.ok, JSON.stringify(g));
+  return open(h, uid, DI, [st.s, key]);
+}
 const discard = (h, u, st, key) => call(h, u, DI, [st.s, key], "discard");
 /** Pending-or-settled probe: resolves "pending" if p has not settled after ms. */
 const state = (p, ms = 400) => Promise.race([p.then(() => "settled"), sleep(ms).then(() => "pending")]);
@@ -119,7 +135,7 @@ try {
 
   await test("1. checkout transaction held open, discard attempted: discard waits, then reports the SAME order (no tombstone)", async () => {
     const v = await newVariant(S), key = randomUUID();
-    const held = await open(h0, u, CO, [S.s, key, cart(v)]);
+    const held = await openCheckout(h0, u, S, key, v);
     const d = discard(h1, u, S, key);
     assert.equal(await state(d), "pending", "discard did not wait for the in-flight checkout");
     await held.commit();
@@ -131,7 +147,7 @@ try {
 
   await test("2. discard held open, checkout attempted: checkout waits, then ATTEMPT_DISCARDED (no order, stock unchanged)", async () => {
     const v = await newVariant(S), key = randomUUID();
-    const held = await open(h0, u, DI, [S.s, key]);
+    const held = await openDiscard(h0, u, S, key);
     assert.equal(held.r.status, "discarded");
     const c = checkout(h1, u, S, key, v);
     assert.equal(await state(c), "pending", "checkout did not wait for the in-flight discard");
@@ -145,7 +161,7 @@ try {
 
   await test("3. discard held open then ROLLED BACK: the waiting checkout succeeds", async () => {
     const v = await newVariant(S), key = randomUUID();
-    const held = await open(h0, u, DI, [S.s, key]);
+    const held = await openDiscard(h0, u, S, key);
     const c = checkout(h1, u, S, key, v);
     assert.equal(await state(c), "pending");
     await held.rollback();
@@ -157,7 +173,7 @@ try {
 
   await test("4. checkout held longer than the discard lock timeout: discard says ATTEMPT_BUSY (retryable), a later retry says completed", async () => {
     const v = await newVariant(S), key = randomUUID();
-    const held = await open(h0, u, CO, [S.s, key, cart(v)]);
+    const held = await openCheckout(h0, u, S, key, v);
     const r1 = await discard(h1, u, S, key);
     assert.ok(!r1.ok && r1.code === "ATTEMPT_BUSY", JSON.stringify(r1));
     assert.equal(await tombs(key), 0, "a busy discard must not leave a tombstone");
@@ -191,6 +207,7 @@ try {
     }
     for (let i = 0; i < 15; i++) {
       const v = await newVariant(S), key = randomUUID();
+      assert.ok((await register(h2, u, S, key)).ok);
       const [d1, d2] = await Promise.all([discard(h2, u, S, key), discard(h3, u, S, key)]);
       assert.ok([d1, d2].every((d) => d.ok && d.r.status === "discarded"), JSON.stringify([d1, d2]));
       assert.equal(await tombs(key), 1);
@@ -204,6 +221,7 @@ try {
     const tally = { completedWins: 0, discardWins: 0 };
     for (let i = 0; i < 200; i++) {
       const v = await newVariant(S), key = randomUUID();
+      assert.ok((await register(h0, u, S, key)).ok);
       const calls = [
         () => checkout(h0, u, S, key, v),
         () => discard(h1, u, S, key),
@@ -235,7 +253,7 @@ try {
     const v = await newVariant(S), key = randomUUID(), k2 = randomUUID();
     const dead = { c: await connect() };
     dead.c.on("error", () => {});
-    await open(dead, u, CO, [S.s, key, cart(v)]);
+    await openCheckout(dead, u, S, key, v);
     dead.c.connection.stream.destroy();
     await sleep(300);
     await invariants(key, v, false);
@@ -244,7 +262,7 @@ try {
     await invariants(key, v, true);
     const dead2 = { c: await connect() };
     dead2.c.on("error", () => {});
-    await open(dead2, u, DI, [S.s, k2]);
+    await openDiscard(dead2, u, S, k2);
     dead2.c.connection.stream.destroy();
     await sleep(300);
     assert.equal(await tombs(k2), 0);
@@ -256,7 +274,7 @@ try {
     const v = await newVariant(S), key = randomUUID(), k2 = randomUUID();
     const g = { c: await connect() };
     g.c.on("error", () => {});
-    const held = await open(g, u, CO, [S.s, key, cart(v)]);
+    const held = await openCheckout(g, u, S, key, v);
     await held.commit();
     g.c.connection.stream.destroy();
     const found = await one("select id from public.orders where client_request_id=$1", [key]);
@@ -265,7 +283,7 @@ try {
     assert.ok(again.ok && again.r.replayed === true && again.r.order_id === found.id);
     const g2 = { c: await connect() };
     g2.c.on("error", () => {});
-    const hd = await open(g2, u, DI, [S.s, k2]);
+    const hd = await openDiscard(g2, u, S, k2);
     await hd.commit();
     g2.c.connection.stream.destroy();
     assert.equal(await tombs(k2), 1);
@@ -279,7 +297,7 @@ try {
   await test("10. membership revoked during checkout / restored: completed replays the same order, discarded stays discarded, revoked cannot discard", async () => {
     const v = await newVariant(S), k1 = randomUUID(), k2 = randomUUID(), k3 = randomUUID();
     const w = await seller(S.s);
-    const held = await open(h0, w, CO, [S.s, k1, cart(v)]);
+    const held = await openCheckout(h0, w, S, k1, v);
     const rev = admin.query("update public.store_members set is_active=false where store_id=$1 and user_id=$2", [S.s, w]);
     await held.commit();
     await rev;
@@ -292,6 +310,7 @@ try {
     await admin.query("update public.store_members set is_active=true where store_id=$1 and user_id=$2", [S.s, w]);
     const back = await checkout(h1, w, S, k1, v);
     assert.ok(back.ok && back.r.replayed && back.r.order_id === held.r.order_id);
+    assert.ok((await register(h1, w, S, k2)).ok);
     const d1 = await discard(h1, w, S, k2);
     assert.equal(d1.r.status, "discarded");
     await admin.query("update public.store_members set is_active=false where store_id=$1 and user_id=$2", [S.s, w]);
@@ -304,7 +323,8 @@ try {
   await test("11. Store archived while an attempt is pending: archive waits for the held checkout; after it, discard works, checkout of a new key is refused, unarchive keeps the tombstone", async () => {
     const T = await newStore(), owner = await seller(T.s, "owner"), w = await seller(T.s);
     const v = await newVariant(T), k1 = randomUUID(), k2 = randomUUID();
-    const held = await open(h0, w, CO, [T.s, k1, cart(v)]);
+    assert.ok((await register(h3, w, T, k2)).ok);
+    const held = await openCheckout(h0, w, T, k1, v);
     const arch = call(h1, owner, "select public.set_store_active($1::uuid,false) as r", [T.s], "set_store_active");
     await held.commit();
     const ar = await arch;
@@ -332,17 +352,51 @@ try {
       const [x, y] = await Promise.all([checkout(h0, both, S, key, v), checkout(h1, both, T, key, vt)]);
       assert.equal([x, y].filter((r) => r.ok).length, 1, JSON.stringify([x, y]));
       assert.ok([x, y].some((r) => !r.ok && r.code === "VALIDATION"));
-      const [p, q] = await Promise.all([discard(h2, u, S, key + "").then((r) => r), discard(h3, w2, S, randomUUID())]);
-      assert.ok(p.ok === false ? p.code === "VALIDATION" : true);
-      assert.ok(q.ok);
+      const own = randomUUID();
+      assert.ok((await register(h3, w2, S, own)).ok);
+      const [p, q] = await Promise.all([discard(h2, u, S, key), discard(h3, w2, S, own)]);
+      assert.ok(!p.ok && p.code === "VALIDATION", JSON.stringify(p)); // someone else's registered key, whichever Store won
+      assert.ok(q.ok && q.r.status === "discarded");
     }
     const k = randomUUID();
+    assert.ok((await register(h0, u, S, k)).ok);
     assert.ok((await discard(h0, u, S, k)).ok);
     const od = await discard(h1, owner, S, k);
     assert.ok(!od.ok && od.code === "VALIDATION", JSON.stringify(od));
     const oc = await checkout(h1, owner, S, k, await newVariant(S));
     assert.ok(!oc.ok && oc.code === "VALIDATION");
     void uT;
+  });
+
+  await test("13. no arbitrary tombstones: another member discarding a key that is being registered at the same moment never creates one", async () => {
+    const w = await seller(S.s);
+    for (let i = 0; i < 40; i++) {
+      const v = await newVariant(S), key = randomUUID();
+      const [a, b] = await Promise.all([register(h0, u, S, key), discard(h1, w, S, key)]);
+      assert.ok(a.ok, JSON.stringify(a));
+      assert.ok(!b.ok && ["ATTEMPT_UNREGISTERED", "VALIDATION"].includes(b.code), JSON.stringify(b));
+      assert.equal(await tombs(key), 0, "a tombstone for someone else's key");
+      assert.ok((await checkout(h0, u, S, key, v)).ok, "the legitimate checkout was blocked");
+      await invariants(key, v, true);
+    }
+  });
+
+  await test("14. open-registration cap: 25 concurrent registrations by one seller admit exactly 20, the rest get ATTEMPT_LIMIT, nothing else fails", async () => {
+    const cs = await seller(S.s);
+    const keys = Array.from({ length: 25 }, () => randomUUID());
+    const mine = holders.map(() => []);
+    keys.forEach((k, i) => mine[i % holders.length].push(k));
+    const out = (
+      await Promise.all(holders.map(async (h, i) => {
+        const r = [];
+        for (const k of mine[i]) r.push(await register(h, cs, S, k));
+        return r;
+      }))
+    ).flat();
+    assert.equal(out.filter((r) => r.ok).length, 20, JSON.stringify(out.filter((r) => !r.ok)));
+    assert.ok(out.filter((r) => !r.ok).every((r) => r.code === "ATTEMPT_LIMIT"), JSON.stringify(out.filter((r) => !r.ok)));
+    const n = (await one("select count(*)::int n from public.checkout_attempts where seller_id=$1", [cs])).n;
+    assert.equal(n, 20);
   });
 
   await test("global: no cross-Store rows, no key with both, no idle transactions, no deadlock, no exhausted retries", async () => {

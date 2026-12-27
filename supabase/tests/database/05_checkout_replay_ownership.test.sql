@@ -1,5 +1,10 @@
 begin;
 select plan(10);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
 
 -- Replay is keyed by client_request_id. It must also be scoped to the authenticated seller:
 -- the key being unguessable is not an authorization boundary.
@@ -30,22 +35,22 @@ insert into public.product_variants (id, product_id, name, sku, price_satang, st
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
 set local role authenticated;
 
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000) ->> 'replayed',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000) ->> 'replayed',
   'false', 'seller A: first request creates the order');
-select set_config('t.a_order', (public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000))::text, true);
+select set_config('t.a_order', (public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000))::text, true);
 select is(current_setting('t.a_order')::jsonb ->> 'replayed', 'true', 'seller A: same-seller replay is still an idempotent replay');
 select is(current_setting('t.a_order')::jsonb ->> 'change_given_satang', '10000', 'seller A: replay returns the original order figures');
 
 -- repeated same-seller replays never create a second order
-select is((public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000) ->> 'order_no'),
+select is((public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000) ->> 'order_no'),
   (current_setting('t.a_order')::jsonb ->> 'order_no'), 'seller A: a further replay returns the same order number');
 
 -- ---------- seller B tries A's key ----------
 select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
 
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 20000, 10000)$$,
   null, 'VALIDATION', 'seller B: replaying seller A''s key is refused with the generic VALIDATION error (no order data in the message)');
-select throws_ok($$select public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'promptpay_qr', 0, 30000)$$,
+select throws_ok($$select public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000001', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":3}]', 'promptpay_qr', 0, 30000)$$,
   null, 'VALIDATION', 'seller B: refused with a different payload too');
 
 -- nothing leaked, nothing created, nothing deducted
@@ -57,7 +62,7 @@ select is((select stock from public.product_variants where id = 'bbbbbbbb-0000-0
 -- B's own new key still works normally
 select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
 set local role authenticated;
-select is(public.checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 10000) ->> 'replayed',
+select is(public.t_checkout('ffffffff-0000-4000-8000-0000000000f1', 'c5000000-0000-0000-0000-000000000002', '[{"variant_id":"bbbbbbbb-0000-0000-0000-000000000001","quantity":1}]', 'cash', 10000, 10000) ->> 'replayed',
   'false', 'seller B: own fresh key creates an order');
 
 select * from finish();
