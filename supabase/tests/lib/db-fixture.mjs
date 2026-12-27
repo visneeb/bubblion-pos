@@ -62,6 +62,10 @@ export async function createMember(admin, { storeId, role = "seller", tag }) {
  * (the foreign keys are ON DELETE RESTRICT). Never touches another Store.
  */
 export async function cleanupRun(admin, { storeIds, userIds }) {
+  // Tombstones are immutable by trigger (even for superusers); this disposable-DB cleanup skips triggers for that one delete.
+  await admin.query("set session_replication_role = replica");
+  await admin.query("delete from public.discarded_attempts where store_id = any($1)", [storeIds]);
+  await admin.query("set session_replication_role = origin");
   for (const sql of [
     "delete from public.stock_movements where store_id = any($1)",
     "delete from public.order_items where store_id = any($1)",

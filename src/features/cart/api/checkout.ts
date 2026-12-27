@@ -56,6 +56,28 @@ export async function findOrderByKey(
 }
 
 /**
+ * Asks the SERVER to close an unresolved attempt for good (migration 608). "discarded": from now on no request with this
+ * key can create an order; "completed": it already did (load it with a retry); "busy": a checkout for this key is still
+ * running, ask again; anything else (revoked access, offline, unreadable answer) is "uncertain" and changes nothing.
+ */
+export async function discardAttempt(
+  storeId: string,
+  key: string,
+): Promise<"discarded" | "completed" | "busy" | "uncertain"> {
+  try {
+    const { data, error } = await supabase.rpc("discard_checkout_attempt", {
+      p_store_id: storeId,
+      p_key: key,
+    });
+    if (error) return error.message?.trim() === "ATTEMPT_BUSY" ? "busy" : "uncertain";
+    const r = z.object({ status: z.enum(["discarded", "completed"]) }).safeParse(data);
+    return r.success ? r.data.status : "uncertain";
+  } catch {
+    return "uncertain";
+  }
+}
+
+/**
  * Sends one attempt, exactly as stored. Never throws: anything that is not a recognised server answer
  * is reported as "unknown" so the caller keeps the attempt (and its key) for a same-payload retry.
  */

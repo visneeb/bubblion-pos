@@ -687,6 +687,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      discard_checkout_attempt: {
+        Args: { p_key: string; p_store_id: string };
+        Returns: Json;
+      };
       find_order_by_request_key: {
         Args: { p_key: string; p_store_id: string };
         Returns: Json;

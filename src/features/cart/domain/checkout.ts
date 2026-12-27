@@ -165,8 +165,6 @@ export const attemptSchema = z.object({
   method: z.enum(["cash", "promptpay_qr"]),
   cashReceived: satangSchema,
   expectedTotal: satangSchema,
-  /** When it was first sent (ms). Only used to delay a guarded discard; older saved attempts have none. */
-  createdAt: z.number().int().optional(),
 });
 export type Attempt = z.infer<typeof attemptSchema>;
 
@@ -190,20 +188,8 @@ export function makeAttempt(
     ...args,
     key,
     cashReceived: args.method === "cash" ? args.cashReceived : 0,
-    createdAt: Date.now(),
   };
 }
-
-/**
- * A lost request may still be executing on the server for a little while, so a sale is not discardable right away
- * (a later commit would book a sale the device no longer knows about). Milliseconds left to wait, 0 = allowed.
- * shortcut: a fixed delay, not proof the request is dead; a late commit is still possible. Upgrade with server-side attempt records.
- */
-export const DISCARD_MIN_AGE_MS = 120_000;
-export const discardWaitMs = (a: Attempt, now: number) =>
-  a.createdAt === undefined
-    ? 0
-    : Math.max(0, a.createdAt + DISCARD_MIN_AGE_MS - now);
 
 /**
  * Saved attempt from storage, or null for anything malformed or saved for another Store.
@@ -233,6 +219,7 @@ export const CHECKOUT_CODES = [
   "INSUFFICIENT_CASH",
   "FORBIDDEN",
   "STORE_ARCHIVED",
+  "ATTEMPT_DISCARDED",
 ] as const;
 export type CheckoutErrorCode = (typeof CHECKOUT_CODES)[number];
 
@@ -271,6 +258,8 @@ const PROVES_NO_ORDER = new Set<CheckoutErrorCode>([
   "INSUFFICIENT_CASH",
   // raised at the first write, after the replay lookup: an order that had already committed would have been returned instead
   "STORE_ARCHIVED",
+  // the sale was closed by a server-side discard: it can never create an order
+  "ATTEMPT_DISCARDED",
 ]);
 export const provesNoOrder = (code: CheckoutErrorCode) =>
   PROVES_NO_ORDER.has(code);
@@ -314,6 +303,11 @@ const INFO: Record<CheckoutErrorCode, Info> = {
   STORE_ARCHIVED: {
     message:
       "This store is archived, so it can’t make sales. An owner can unarchive it. The cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_DISCARDED: {
+    message:
+      "This sale was discarded earlier and can never be completed. Nothing was charged. Review the cart and start a new sale.",
     refresh: false,
   },
 };

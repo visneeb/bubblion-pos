@@ -93,8 +93,8 @@ const DISCARD_MESSAGES = {
     "This sale exists on the server. Use Check again to load it; it cannot be discarded.",
   uncertain:
     "The server could not confirm whether this sale exists (for example your access to this store ended), so it was kept. Ask an owner to look up the reference, or restore your access and Check again.",
-  too_soon:
-    "The request may still be running. Wait two minutes after the sale was sent, then try again.",
+  busy:
+    "The original request is still being processed. Wait a few seconds and try Discard again, or use Check again.",
 } as const;
 
 function Unconfirmed({
@@ -174,9 +174,9 @@ function Unconfirmed({
       ) : (
         <div className="space-y-2 rounded-md border border-border/60 p-3 text-sm">
           <p>
-            Only discard if the customer did not pay. We check the server first
-            and keep the sale if it exists or if we cannot tell. The cart is
-            kept.
+            Only discard if the customer did not pay. The server closes this
+            sale for good: it can never be charged afterwards. If it already
+            went through, or we cannot tell, it is kept. The cart is kept.
           </p>
           <div className="flex gap-2">
             <Button

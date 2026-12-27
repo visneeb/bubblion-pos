@@ -1,8 +1,7 @@
 import { create } from "zustand";
 import { parseScope } from "@/shared/lib/activeStore";
-import { findOrderByKey, submitCheckout } from "./api/checkout";
+import { discardAttempt, findOrderByKey, submitCheckout } from "./api/checkout";
 import {
-  discardWaitMs,
   parseStoredAttempt,
   type Attempt,
 } from "./domain/checkout";
@@ -68,11 +67,12 @@ type CheckoutState = {
   /** Resend the stored unconfirmed attempt, untouched. */
   retry: (online: boolean) => void;
   /**
-   * Leave "unconfirmed" WITHOUT a server answer to the sale, only after a read-back by the SAME key found no order.
-   * "exists": a sale was recorded (use retry to load it); "uncertain": the server could not say (e.g. membership
-   * revoked): nothing changes; "too_soon": the lost request might still be running. The cart is never cleared.
+   * Leave "unconfirmed" only after the SERVER has closed the attempt (discard_checkout_attempt): from then on that key
+   * can never create an order. "exists": a sale was recorded (use retry to load it); "busy": the original request is
+   * still running, ask again; "uncertain": the server could not say (offline, access revoked): nothing changes.
+   * The cart is never cleared.
    */
-  discard: () => Promise<"discarded" | "exists" | "uncertain" | "too_soon">;
+  discard: () => Promise<"discarded" | "exists" | "busy" | "uncertain">;
   /** Customer chose PromptPay: show the QR. Creates nothing in the database. */
   startQr: () => void;
   /** Back from the QR step to the payment choice. */
@@ -149,11 +149,14 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
     discard: async () => {
       const { ownerId, phase } = get();
       if (!ownerId || phase.name !== "unconfirmed") return "uncertain";
-      if (discardWaitMs(phase.attempt, Date.now()) > 0) return "too_soon";
+      // read back by the ORIGINAL key first; the server-side discard below is what makes "no order later" true
       const found = await findOrderByKey(phase.attempt.storeId, phase.attempt.key);
+      if (found !== "none") return found;
+      const res = await discardAttempt(phase.attempt.storeId, phase.attempt.key);
       // the owner or the phase may have changed while waiting for the server
       if (get().ownerId !== ownerId || get().phase !== phase) return "uncertain";
-      if (found !== "none") return found;
+      if (res === "completed") return "exists";
+      if (res !== "discarded") return res;
       clearAttempt(ownerId);
       dispatch({ type: "DISCARD" });
       return "discarded";
