@@ -87,3 +87,90 @@ describe("StoreGate", () => {
     expect(render([A])).toContain("ACTIVE:a:owner:1");
   });
 });
+
+// The real `select` handler, called the way the account menu calls it. There is no DOM runtime in this project
+// (vitest runs in node), so React state/remount can't be observed: what IS asserted is everything the handler
+// does to the outside world (persisted choice, cache removal, return value). The remount itself is structural:
+// <ActiveStoreProvider key={active.storeId}>.
+const { useStoreSwitcher } = await import("./switcherContext");
+const { catalogKey } = await import("@/shared/lib/catalogKeys");
+
+const SA = { ...A, store_id: "store-aaaa" }; // ids that are not substrings of the query-key words ("catalog")
+const SB = { ...B, store_id: "store-bbbb" };
+
+describe("StoreGate select handler", () => {
+  function setup(stores: unknown, blocked = false) {
+    const qc = new QueryClient();
+    qc.setQueryData(myStoresKey("u1"), stores);
+    const box: { sw: ReturnType<typeof useStoreSwitcher> } = { sw: null };
+    function Grab() {
+      box.sw = useStoreSwitcher();
+      return null;
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(StoreGate, {
+          userId: "u1",
+          switchBlocked: blocked,
+          switchAccount: null,
+          children: createElement(Grab),
+        }),
+      ),
+    );
+    const sw = box.sw;
+    if (!sw) throw new Error("switcher not provided");
+    return { qc, sw };
+  }
+  const seed = (qc: QueryClient) => {
+    qc.setQueryData(catalogKey("store-aaaa"), ["A-data"]);
+    qc.setQueryData(catalogKey("store-bbbb"), ["B-data"]);
+    qc.setQueryData(["categories", "store-aaaa"], ["A-cats"]);
+  };
+
+  beforeEach(() => mem.clear());
+
+  it("switching persists the choice and drops ONLY the previous Store's cache (account-level data survives)", () => {
+    mem.set("bubblion:active-store:v1:u1", "store-aaaa");
+    const { qc, sw } = setup([SA, SB]);
+    seed(qc);
+    expect(sw.select("store-bbbb")).toBe(true);
+    expect(mem.get("bubblion:active-store:v1:u1")).toBe("store-bbbb");
+    expect(qc.getQueryData(catalogKey("store-aaaa"))).toBeUndefined();
+    expect(qc.getQueryData(["categories", "store-aaaa"])).toBeUndefined();
+    expect(qc.getQueryData(catalogKey("store-bbbb"))).toEqual(["B-data"]);
+    expect(qc.getQueryData(myStoresKey("u1"))).toEqual([SA, SB]);
+  });
+
+  it("refused while a sale is in progress: nothing persisted, nothing cleared", () => {
+    mem.set("bubblion:active-store:v1:u1", "store-aaaa");
+    const { qc, sw } = setup([SA, SB], true);
+    seed(qc);
+    expect(sw.blocked).toBe(true);
+    expect(sw.select("store-bbbb")).toBe(false);
+    expect(mem.get("bubblion:active-store:v1:u1")).toBe("store-aaaa");
+    expect(qc.getQueryData(catalogKey("store-aaaa"))).toEqual(["A-data"]);
+  });
+
+  it("a Store that is not in my_stores() (revoked / forged) is refused without side effects", () => {
+    mem.set("bubblion:active-store:v1:u1", "store-aaaa");
+    const { qc, sw } = setup([SA, SB]);
+    seed(qc);
+    expect(sw.select("someone-elses-store")).toBe(false);
+    expect(mem.get("bubblion:active-store:v1:u1")).toBe("store-aaaa");
+    expect(qc.getQueryData(catalogKey("store-aaaa"))).toEqual(["A-data"]);
+  });
+
+  it("selecting the current Store is a no-op that keeps its cache", () => {
+    mem.set("bubblion:active-store:v1:u1", "store-aaaa");
+    const { qc, sw } = setup([SA, SB]);
+    seed(qc);
+    expect(sw.select("store-aaaa")).toBe(true);
+    expect(qc.getQueryData(catalogKey("store-aaaa"))).toEqual(["A-data"]);
+  });
+
+  it("with no Store access there is no switcher at all", () => {
+    expect(render([])).not.toContain("ACTIVE:");
+  });
+});

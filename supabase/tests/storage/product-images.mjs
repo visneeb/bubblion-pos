@@ -1,6 +1,12 @@
 // Storage API tests for the product-images bucket (M3b), against the LOCAL stack only.
 // Limits (size, MIME) are enforced by the Storage API, so they are tested through it, not through SQL.
-//   npm run db:test:storage        (run `supabase db reset` first for a clean database)
+//   npm run db:test:storage
+//
+// Needs migration 604 applied to the database the local stack serves. Everything is Store-scoped: it creates its own
+// Stores, users and memberships (never Comic Square) and removes only what it created. New objects live under
+// `<store-id>/products|variants/<id>/<uuid>.webp` and `<store-id>/promptpay/<uuid>.webp`; the unprefixed forms must be refused.
+// It talks to the real Storage API, so it writes to the stack's database and Storage: it cannot use a throwaway
+// database. Run it only when that is acceptable (see docs/OPERATIONS.md).
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -50,7 +56,7 @@ async function test(name, fn) {
 }
 
 const userIds = [];
-async function makeSeller(tag) {
+async function makeSeller(tag, role = "seller", store = () => S) {
   const email = `img-${tag}-${run}@example.test`;
   const { data, error } = await admin.auth.admin.createUser({
     email,
@@ -59,6 +65,11 @@ async function makeSeller(tag) {
   });
   assert.ifError(error);
   userIds.push(data.user.id);
+  if (store() !== null)
+    await db.query(
+      "insert into public.store_members (store_id, user_id, role) values ($1, $2, $3)",
+      [store(), data.user.id, role],
+    );
   const c = newClient();
   const { error: e2 } = await c.auth.signInWithPassword({
     email,
@@ -69,22 +80,27 @@ async function makeSeller(tag) {
 }
 
 let productId, variantId;
+let S = null; // this run's Store
+let S2 = null; // a second Store, to prove the first is not reachable from it
 const extra = []; // [bucket, name] created with the service key, removed in finally
-const objName = (kind, id) => `${kind}/${id}/${randomUUID()}.webp`;
+const objName = (kind, id) => `${S}/${kind}/${id}/${randomUUID()}.webp`;
 const publicUrl = (name) =>
   `${env.API_URL}/storage/v1/object/public/${BUCKET}/${name}`;
 const exists = async (name) => (await fetch(publicUrl(name))).status === 200;
 
 try {
   await db.connect();
+  S = randomUUID();
+  S2 = randomUUID();
+  await db.query("insert into public.stores (id, name) values ($1, $2), ($3, $4)", [S, `img-${run}`, S2, `img2-${run}`]);
   const p = await db.query(
-    "insert into public.products (name) values ($1) returning id",
-    [`img-${run}`],
+    "insert into public.products (store_id, name) values ($1, $2) returning id",
+    [S, `img-${run}`],
   );
   productId = p.rows[0].id;
   const v = await db.query(
-    "insert into public.product_variants (product_id, name, sku, price_satang, stock) values ($1, 'v', $2, 100, 0) returning id",
-    [productId, `IMG-${run}`.toUpperCase()],
+    "insert into public.product_variants (store_id, product_id, name, sku, price_satang, stock) values ($1, $2, 'v', $3, 100, 0) returning id",
+    [S, productId, `IMG-${run}`.toUpperCase()],
   );
   variantId = v.rows[0].id;
 
@@ -163,12 +179,12 @@ try {
     assert.ok(error, "expected an error");
   });
   await test("anonymous list returns nothing", async () => {
-    const { data } = await bucket(anon).list(`products/${productId}`);
+    const { data } = await bucket(anon).list(`${S}/products/${productId}`);
     assert.deepEqual(data ?? [], []);
   });
   await test("seller can list the folder", async () => {
     const { data, error } = await bucket(seller.client).list(
-      `products/${productId}`,
+      `${S}/products/${productId}`,
     );
     assert.ifError(error);
     assert.ok((data ?? []).some((o) => first.endsWith(o.name)));
@@ -250,10 +266,10 @@ try {
   await db.query("update public.profiles set is_active = false where id = $1", [
     inactive.id,
   ]);
-  const owner = await makeSeller("owner");
-  await db.query("update public.profiles set role = 'owner' where id = $1", [
-    owner.id,
-  ]);
+  // Authorization is Store membership: the owner is an Owner MEMBER of this Store (profiles.role grants nothing).
+  const owner = await makeSeller("owner", "owner");
+  // a member of ANOTHER Store only: must not reach this Store's paths
+  const outsider = await makeSeller("outsider", "owner", () => S2);
 
   const adminHas = async (b, name) =>
     !(await admin.storage.from(b).download(name)).error;
@@ -267,10 +283,36 @@ try {
   };
   const u1 = objName("products", productId); // valid path, unreferenced
   const loose = `loose-invalid-${run}.webp`; // invalid path inside product-images
-  const qr = `qr-${run}.webp`; // store-assets object
+  const qrName = `${randomUUID()}.webp`;
+  const qr = `${S}/promptpay/${qrName}`; // store-assets object (Store-prefixed)
   await asAdmin(BUCKET, u1);
   await asAdmin(BUCKET, loose);
   await asAdmin("store-assets", qr);
+
+  await test("CROSS-STORE: a member of another Store cannot upload into this Store's product folder", async () => {
+    const n = objName("products", productId);
+    const { error } = await bucket(outsider.client).upload(n, webp(), { contentType: "image/webp" });
+    assert.ok(error, "expected an error");
+    assert.ok(!(await adminHas(BUCKET, n)));
+  });
+  await test("CROSS-STORE: a seller cannot upload under another Store's prefix, even for their own product", async () => {
+    const n = `${S2}/products/${productId}/${randomUUID()}.webp`;
+    const { error } = await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" });
+    assert.ok(error, "expected an error");
+    assert.ok(!(await adminHas(BUCKET, n)));
+  });
+  await test("CROSS-STORE: the old unprefixed path is no longer accepted for new objects", async () => {
+    const n = `products/${productId}/${randomUUID()}.webp`;
+    const { error } = await bucket(seller.client).upload(n, webp(), { contentType: "image/webp" });
+    assert.ok(error, "expected an error");
+    assert.ok(!(await adminHas(BUCKET, n)));
+  });
+  await test("CROSS-STORE: another Store's owner cannot upload a QR into this Store", async () => {
+    const n = `${S}/promptpay/${randomUUID()}.webp`;
+    const { error } = await outsider.client.storage.from("store-assets").upload(n, webp(), { contentType: "image/webp" });
+    assert.ok(error, "expected an error");
+    assert.ok(!(await adminHas("store-assets", n)));
+  });
 
   // ---- INSERT ----
   await test("INSERT: inactive seller (valid JWT) cannot upload", async () => {
@@ -296,18 +338,18 @@ try {
   await test("INSERT: bad extensions and malformed names are rejected", async () => {
     const id = randomUUID();
     const bad = [
-      `products/${productId}/${id}.png`,
-      `products/${productId}/${id}.gif`,
-      `products/${productId}/${id}.jpeg`,
-      `products/${productId}/${id}.WEBP`,
-      `products/${productId}/${id}`,
-      `products/${productId}/${id}.webp.exe`,
-      `products/${productId}/${id}.webp.txt`,
-      `products/${productId}/not-a-uuid.webp`,
-      `products/${productId}/../${id}.webp`,
-      `products/${String(productId).toUpperCase()}/${id}.webp`,
-      `products/${productId}/sub/${id}.webp`,
-      `other/${productId}/${id}.webp`,
+      `${S}/products/${productId}/${id}.png`,
+      `${S}/products/${productId}/${id}.gif`,
+      `${S}/products/${productId}/${id}.jpeg`,
+      `${S}/products/${productId}/${id}.WEBP`,
+      `${S}/products/${productId}/${id}`,
+      `${S}/products/${productId}/${id}.webp.exe`,
+      `${S}/products/${productId}/${id}.webp.txt`,
+      `${S}/products/${productId}/not-a-uuid.webp`,
+      `${S}/products/${productId}/../${id}.webp`,
+      `${S}/products/${String(productId).toUpperCase()}/${id}.webp`,
+      `${S}/products/${productId}/sub/${id}.webp`,
+      `${S}/other/${productId}/${id}.webp`,
     ];
     for (const n of bad) {
       const { error } = await bucket(seller.client).upload(n, webp(), {
@@ -318,9 +360,9 @@ try {
   });
   await test("INSERT: a double slash is normalised by the Storage API; only the valid name is stored", async () => {
     const id = randomUUID();
-    const valid = `products/${productId}/${id}.webp`;
+    const valid = `${S}/products/${productId}/${id}.webp`;
     const { error } = await bucket(seller.client).upload(
-      `products/${productId}//${id}.webp`,
+      `${S}/products/${productId}//${id}.webp`,
       webp(),
       { contentType: "image/webp" },
     );
@@ -495,10 +537,10 @@ try {
   await test("SELECT: anonymous cannot list (root, product and variant folders, search)", async () => {
     for (const prefix of [
       "",
-      "products",
-      "variants",
-      `products/${productId}`,
-      `variants/${variantId}`,
+      `${S}/products`,
+      `${S}/variants`,
+      `${S}/products/${productId}`,
+      `${S}/variants/${variantId}`,
     ]) {
       const { data } = await bucket(anon).list(prefix);
       assert.deepEqual(data ?? [], [], `prefix '${prefix}'`);
@@ -508,7 +550,7 @@ try {
   });
   await test("SELECT: inactive seller (valid JWT) cannot list", async () => {
     const { data } = await bucket(inactive.client).list(
-      `variants/${variantId}`,
+      `${S}/variants/${variantId}`,
     );
     assert.deepEqual(data ?? [], []);
   });
@@ -580,17 +622,19 @@ try {
       viaAuth.status === 400 || viaAuth.status === 404,
       `authenticated route status ${viaAuth.status}`,
     );
-    const sellerList = await seller.client.storage.from("store-assets").list();
+    const sellerList = await seller.client.storage.from("store-assets").list(`${S}/promptpay`);
     assert.ok(
-      (sellerList.data ?? []).some((o) => o.name === qr),
-      "active seller sees it (unchanged M2 rule)",
+      (sellerList.data ?? []).some((o) => o.name === qrName),
+      "a member of the Store sees its QR",
     );
-    const inactList = await inactive.client.storage.from("store-assets").list();
+    const outList = await outsider.client.storage.from("store-assets").list(`${S}/promptpay`);
+    assert.deepEqual(outList.data ?? [], [], "a member of another Store sees nothing");
+    const inactList = await inactive.client.storage.from("store-assets").list(`${S}/promptpay`);
     assert.deepEqual(inactList.data ?? [], []);
   });
   await test("store-assets: owner can upload and delete; seller cannot upload (M2 behaviour unchanged)", async () => {
-    // M5: the owner may only write promptpay/<uuid>.webp|jpg
-    const n = `promptpay/${crypto.randomUUID()}.webp`;
+    // M5/M6: the owner may only write <store-id>/promptpay/<uuid>.webp|jpg
+    const n = `${S}/promptpay/${crypto.randomUUID()}.webp`;
     assert.ifError(
       (
         await owner.client.storage
@@ -603,7 +647,7 @@ try {
       (
         await seller.client.storage
           .from("store-assets")
-          .upload(`promptpay/${crypto.randomUUID()}.webp`, webp(), { contentType: "image/webp" })
+          .upload(`${S}/promptpay/${crypto.randomUUID()}.webp`, webp(), { contentType: "image/webp" })
       ).error,
     );
     await seller.client.storage.from("store-assets").remove([n]);
@@ -636,23 +680,26 @@ try {
     );
     const { data } = await admin.storage
       .from(BUCKET)
-      .list(`variants/${variantId}`);
+      .list(`${S}/variants/${variantId}`);
     await admin.storage
       .from(BUCKET)
-      .remove((data ?? []).map((o) => `variants/${variantId}/${o.name}`));
-    const p = await admin.storage.from(BUCKET).list(`products/${productId}`);
+      .remove((data ?? []).map((o) => `${S}/variants/${variantId}/${o.name}`));
+    const p = await admin.storage.from(BUCKET).list(`${S}/products/${productId}`);
     await admin.storage
       .from(BUCKET)
-      .remove((p.data ?? []).map((o) => `products/${productId}/${o.name}`));
+      .remove((p.data ?? []).map((o) => `${S}/products/${productId}/${o.name}`));
     await db.query(
       "delete from public.product_variants where product_id = $1",
       [productId],
     );
     await db.query("delete from public.products where id = $1", [productId]);
+    await db.query("delete from public.store_members where store_id = any($1)", [[S, S2]]);
     for (const id of userIds) {
+      await db.query("delete from public.store_members where user_id = $1", [id]);
       await db.query("delete from public.profiles where id = $1", [id]);
       await admin.auth.admin.deleteUser(id);
     }
+    await db.query("delete from public.stores where id = any($1)", [[S, S2]]);
   } catch (e) {
     console.log(`cleanup warning: ${e.message}`);
   }

@@ -1,33 +1,25 @@
 // Concurrency tests for the M3 catalog rules: real, independent PostgreSQL connections.
-// Run against the LOCAL stack only:  npm run db:test:concurrency
+// Needs migration 604 (Store-scoped RPCs). Runs only against a DISPOSABLE local database you name explicitly:
+//   DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/m6c3_race node supabase/tests/concurrency/catalog-race.mjs
+// It creates its own Store and members (never Comic Square) and removes only its own rows.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { assertLocalUrl } from "../lib/local-guard.mjs";
+import {
+  begin,
+  cleanupRun,
+  createMember,
+  createStore,
+  openDisposableDb,
+} from "../lib/db-fixture.mjs";
 
-const URL =
-  process.env.DB_URL ??
-  "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-assertLocalUrl(URL, "database URL");
-
-const connect = async () => {
-  const c = new pg.Client({ connectionString: URL });
-  await c.connect();
-  return c;
-};
+const { connect, admin: adminConn, dbName } = await openDisposableDb();
+console.log(`target: disposable database ${dbName}`);
 const run = randomUUID().slice(0, 8);
 const NAME = `race-${run}`;
-const sellers = Array.from({ length: 10 }, () => randomUUID());
+const sellers = [];
+let storeId;
 let admin;
 let seq = 0;
-
-async function begin(client, uid) {
-  await client.query("begin");
-  await client.query("set local role authenticated");
-  await client.query("select set_config('request.jwt.claims', $1, true)", [
-    JSON.stringify({ sub: uid, role: "authenticated" }),
-  ]);
-}
 
 /** One statement in its own transaction as `uid`. Resolves {ok} or {ok:false, code}. */
 async function call(client, uid, sql, params = []) {
@@ -43,21 +35,22 @@ async function call(client, uid, sql, params = []) {
 }
 const one = async (sql, params) => (await admin.query(sql, params)).rows[0];
 
-const SET_VARIANT = "select public.set_variant_active($1::uuid, $2::boolean)";
-const SET_PRODUCT = "select public.set_product_active($1::uuid, $2::boolean)";
-const CREATE = "select public.create_product($1::jsonb, $2::jsonb)";
+// Every RPC takes the Store first ($1); the helpers below put it there.
+const SET_VARIANT = "select public.set_variant_active($1::uuid, $2::uuid, $3::boolean)";
+const SET_PRODUCT = "select public.set_product_active($1::uuid, $2::uuid, $3::boolean)";
+const CREATE = "select public.create_product($1::uuid, $2::jsonb, $3::jsonb)";
 
 /** An active product with `n` active variants (or inactive product with n active variants). */
 async function newProduct(n, { productActive = true } = {}) {
   const p = await one(
-    "insert into public.products (name) values ($1) returning id",
-    [`${NAME}-${seq++}`],
+    "insert into public.products (store_id, name) values ($1, $2) returning id",
+    [storeId, `${NAME}-${seq++}`],
   );
   const vs = [];
   for (let i = 0; i < n; i++) {
     const v = await one(
-      "insert into public.product_variants (product_id, name, sku, price_satang, stock) values ($1, $2, $3, 100, 0) returning id",
-      [p.id, `v${i}`, `RC-${run}-${seq++}`.toUpperCase()],
+      "insert into public.product_variants (store_id, product_id, name, sku, price_satang, stock) values ($1, $2, $3, $4, 100, 0) returning id",
+      [storeId, p.id, `v${i}`, `RC-${run}-${seq++}`.toUpperCase()],
     );
     vs.push(v.id);
   }
@@ -104,20 +97,18 @@ async function test(name, fn) {
 }
 
 try {
-  admin = await connect();
-  for (const id of sellers)
-    await admin.query("insert into auth.users (id, email) values ($1, $2)", [
-      id,
-      `catrace-${run}-${id}@t.test`,
-    ]);
+  admin = adminConn;
+  storeId = await createStore(admin, NAME);
+  for (let i = 0; i < 10; i++)
+    sellers.push(await createMember(admin, { storeId, tag: `catrace-${run}` }));
   const conns = await Promise.all(sellers.map(() => connect()));
 
   await test("two sessions deactivate two different variants of a 2-variant product (50 rounds): exactly one wins", async () => {
     for (let round = 0; round < 50; round++) {
       const p = await newProduct(2);
       const [a, b] = await Promise.all([
-        call(conns[0], sellers[0], SET_VARIANT, [p.variants[0], false]),
-        call(conns[1], sellers[1], SET_VARIANT, [p.variants[1], false]),
+        call(conns[0], sellers[0], SET_VARIANT, [storeId, p.variants[0], false]),
+        call(conns[1], sellers[1], SET_VARIANT, [storeId, p.variants[1], false]),
       ]);
       assert.equal(
         [a, b].filter((r) => r.ok).length,
@@ -140,10 +131,11 @@ try {
   await test("deterministic: B waits on the product lock until A commits, then is refused", async () => {
     const p = await newProduct(2);
     await begin(conns[0], sellers[0]);
-    await conns[0].query(SET_VARIANT, [p.variants[0], false]); // A holds the product row lock, uncommitted
+    await conns[0].query(SET_VARIANT, [storeId, p.variants[0], false]); // A holds the product row lock, uncommitted
 
     let bSettled = false;
     const bPromise = call(conns[1], sellers[1], SET_VARIANT, [
+      storeId,
       p.variants[1],
       false,
     ]).then((r) => ((bSettled = true), r));
@@ -164,8 +156,8 @@ try {
     for (let round = 0; round < 50; round++) {
       const p = await newProduct(1, { productActive: false });
       const [a, b] = await Promise.all([
-        call(conns[0], sellers[0], SET_PRODUCT, [p.id, true]),
-        call(conns[1], sellers[1], SET_VARIANT, [p.variants[0], false]),
+        call(conns[0], sellers[0], SET_PRODUCT, [storeId, p.id, true]),
+        call(conns[1], sellers[1], SET_VARIANT, [storeId, p.variants[0], false]),
       ]);
       assert.equal(
         [a, b].filter((r) => r.ok).length,
@@ -193,6 +185,7 @@ try {
     for (let round = 0; round < 30; round++) {
       const sku = `Ab-${run}-${round}`;
       const mk = (s, i) => [
+        storeId,
         JSON.stringify({ name: `${NAME}-sku-${round}-${i}` }),
         JSON.stringify([{ name: "v", sku: s, price_satang: 100 }]),
       ];
@@ -231,8 +224,8 @@ try {
         call(
           c,
           sellers[i],
-          "select public.adjust_stock($1::uuid, 'remove', 1, 'race')",
-          [p.variants[0]],
+          "select public.adjust_stock($1::uuid, $2::uuid, 'remove', 1, 'race')",
+          [storeId, p.variants[0]],
         ),
       ),
     );
@@ -252,8 +245,8 @@ try {
 
   await test("deterministic: create_product waits for a category being deactivated, then is refused", async () => {
     const cat = await one(
-      "insert into public.categories (name) values ($1) returning id",
-      [`${NAME}-cat`],
+      "insert into public.categories (store_id, name) values ($1, $2) returning id",
+      [storeId, `${NAME}-cat`],
     );
     await begin(conns[0], sellers[0]);
     await conns[0].query(
@@ -263,6 +256,7 @@ try {
 
     let bSettled = false;
     const bPromise = call(conns[1], sellers[1], CREATE, [
+      storeId,
       JSON.stringify({ name: `${NAME}-incat`, category_id: cat.id }),
       JSON.stringify([{ name: "v", sku: `CAT-${run}`, price_satang: 1 }]),
     ]).then((r) => ((bSettled = true), r));
@@ -305,30 +299,8 @@ try {
   await Promise.all(conns.map((c) => c.end()));
 } finally {
   if (admin) {
-    // cleanup of this run's rows only (FKs are ON DELETE RESTRICT, so order matters)
-    const ids = `(select id from public.product_variants where product_id in (select id from public.products where name like $1))`;
-    await admin.query(
-      `delete from public.stock_movements where variant_id in ${ids}`,
-      [`${NAME}%`],
-    );
-    await admin.query(
-      "delete from public.product_variants where product_id in (select id from public.products where name like $1)",
-      [`${NAME}%`],
-    );
-    await admin.query("delete from public.products where name like $1", [
-      `${NAME}%`,
-    ]);
-    await admin.query("delete from public.categories where name like $1", [
-      `${NAME}%`,
-    ]);
-    await admin.query(
-      "delete from public.stock_movements where performed_by = any($1)",
-      [sellers],
-    );
-    await admin.query("delete from public.profiles where id = any($1)", [
-      sellers,
-    ]);
-    await admin.query("delete from auth.users where id = any($1)", [sellers]);
+    // cleanup of this run's Store and users only
+    if (storeId) await cleanupRun(admin, { storeIds: [storeId], userIds: sellers });
     await admin.end();
   }
 }

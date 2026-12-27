@@ -205,6 +205,7 @@ Lavender Dream (see DESIGN.md): glass surfaces for navigation and floating panel
 | Dashboard provisioning, no invite UI | No service-role key in any app | Edge Function | Manual owner steps |
 | Last-editor audit only | YAGNI | Audit log table | No field-level history |
 | Last-write-wins edits | Rare at a booth | `updated_at` optimistic lock | Silent overwrite possible |
+| Concurrency scripts need an explicit disposable `DB_URL` | A default could point at the dev database | Default URL | One more env var to type |
 
 ## 11. Roadmap
 
@@ -343,4 +344,4 @@ M6C-1 is split into four ordered migrations. All four are now written; 604 and 6
 
 **Tests.** `supabase/tests/database/` 01-08 were rewritten for the membership model (fixtures create their own Store and members, so they no longer depend on local data and the six old `01_pos` / one `02` baseline failures are gone); 09 and 10 are adapted to the post-605 shape; `11_store_authorization` (Owner, Seller, inactive member, inactive profile, account without membership, cross-Store NOT_FOUND, dashboard Owner vs Seller, replay across Stores, direct-insert RLS, immutability, ACLs) and `12_store_storage` (path rules and Storage policies) are new.
 
-**Not covered.** `supabase/tests/concurrency/*.mjs`, `supabase/tests/storage/product-images.mjs`, `provision-local-owner.mjs` and `seed.sql` still use the pre-604 signatures and global role model; they were not updated and not run. Lock-order races (checkout vs adjust vs cancel across Stores) and the ">=1 active Owner" races remain untested after 604. Frontend callers are unchanged and will fail against 604 until M6C-2/3 lands.
+**M6C-3 update.** The concurrency scripts, `seed.sql`, the Storage scripts and the provisioner now follow the 604 contract (see OPERATIONS section 3, 'M6C-3 test infrastructure'). Verified on throwaway databases only: checkout-race 6/6, catalog-race 7/7, new store-race 9/9 (checkout / adjust_stock / cancel across and within Stores), pgTAP 01-12 on an empty database, forced-failure atomicity of the final 604 and 605 files, rollback fingerprint equal to the pre-604 state (except the documented `settings.id` column position), re-apply and 02/11/12. **Not covered:** the Storage HTTP scripts and the provisioner were updated but not run; the ">=1 active Owner" invariant has no database enforcement and no test (M6E).

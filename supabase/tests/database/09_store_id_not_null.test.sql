@@ -25,6 +25,7 @@ select is((select count(*)::int from public.settings where store_id is null), 0,
 select throws_ok($$insert into public.categories (name, store_id) values ('NN', null)$$, '23502', null, 'categories: NULL store_id is rejected');
 select throws_ok($$insert into public.products (name, store_id) values ('NN', null)$$, '23502', null, 'products: NULL store_id is rejected');
 select throws_ok($$insert into public.settings (store_id) values (null)$$, '23502', null, 'settings: NULL store_id is rejected');
+insert into public.categories (name, store_id) values ('M6C1 clear', '2529147c-41d1-47e6-a5f9-2f9468254d81'); -- own row: the test never depends on existing data
 select throws_ok($$update public.categories set store_id = null$$, 'P0001', 'STORE_IMMUTABLE', 'an existing row cannot have its store_id cleared (immutable, and NOT NULL behind it)');
 
 -- ---------- nothing fills it in (605) ----------
