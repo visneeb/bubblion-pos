@@ -41,6 +41,7 @@ export type Database = {
           id: string;
           is_active: boolean;
           name: string;
+          store_id: string | null;
           updated_at: string;
           updated_by: string | null;
         };
@@ -51,6 +52,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           name: string;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -60,6 +62,7 @@ export type Database = {
           id?: string;
           is_active?: boolean;
           name?: string;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -69,6 +72,13 @@ export type Database = {
             columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "categories_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
             referencedColumns: ["id"];
           },
           {
@@ -88,6 +98,7 @@ export type Database = {
           product_name: string;
           quantity: number;
           sku: string;
+          store_id: string | null;
           unit_price_satang: number;
           variant_id: string;
           variant_name: string;
@@ -100,6 +111,7 @@ export type Database = {
           product_name: string;
           quantity: number;
           sku: string;
+          store_id?: string | null;
           unit_price_satang: number;
           variant_id: string;
           variant_name: string;
@@ -111,6 +123,7 @@ export type Database = {
           product_name?: string;
           quantity?: number;
           sku?: string;
+          store_id?: string | null;
           unit_price_satang?: number;
           variant_id?: string;
           variant_name?: string;
@@ -122,6 +135,27 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "orders";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_items_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_items_store_order_fkey";
+            columns: ["store_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["store_id", "id"];
+          },
+          {
+            foreignKeyName: "order_items_store_variant_fkey";
+            columns: ["store_id", "variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["store_id", "id"];
           },
           {
             foreignKeyName: "order_items_variant_id_fkey";
@@ -146,6 +180,7 @@ export type Database = {
           payment_method: string;
           seller_id: string;
           status: string;
+          store_id: string | null;
           subtotal_satang: number;
           total_satang: number;
         };
@@ -163,6 +198,7 @@ export type Database = {
           payment_method: string;
           seller_id: string;
           status?: string;
+          store_id?: string | null;
           subtotal_satang: number;
           total_satang: number;
         };
@@ -179,6 +215,7 @@ export type Database = {
           payment_method?: string;
           seller_id?: string;
           status?: string;
+          store_id?: string | null;
           subtotal_satang?: number;
           total_satang?: number;
         };
@@ -197,6 +234,13 @@ export type Database = {
             referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "orders_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
         ];
       };
       product_variants: {
@@ -211,6 +255,7 @@ export type Database = {
           product_id: string;
           sku: string;
           stock: number;
+          store_id: string | null;
           updated_at: string;
           updated_by: string | null;
         };
@@ -226,6 +271,7 @@ export type Database = {
           product_id: string;
           sku: string;
           stock?: number;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -240,6 +286,7 @@ export type Database = {
           product_id?: string;
           sku?: string;
           stock?: number;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -257,6 +304,20 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "products";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "product_variants_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "product_variants_store_product_fkey";
+            columns: ["store_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["store_id", "id"];
           },
           {
             foreignKeyName: "product_variants_updated_by_fkey";
@@ -277,6 +338,7 @@ export type Database = {
           image_path: string | null;
           is_active: boolean;
           name: string;
+          store_id: string | null;
           updated_at: string;
           updated_by: string | null;
         };
@@ -290,6 +352,7 @@ export type Database = {
           image_path?: string | null;
           is_active?: boolean;
           name: string;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -302,6 +365,7 @@ export type Database = {
           image_path?: string | null;
           is_active?: boolean;
           name?: string;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -318,6 +382,20 @@ export type Database = {
             columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "products_store_category_fkey";
+            columns: ["store_id", "category_id"];
+            isOneToOne: false;
+            referencedRelation: "categories";
+            referencedColumns: ["store_id", "id"];
+          },
+          {
+            foreignKeyName: "products_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
             referencedColumns: ["id"];
           },
           {
@@ -358,6 +436,7 @@ export type Database = {
         Row: {
           id: boolean;
           promptpay_qr_url: string | null;
+          store_id: string | null;
           updated_at: string;
           updated_by: string | null;
         };
@@ -365,16 +444,25 @@ export type Database = {
         Insert: {
           id?: boolean;
           promptpay_qr_url?: string | null;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
           id?: boolean;
           promptpay_qr_url?: string | null;
+          store_id?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "settings_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: true;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "settings_updated_by_fkey";
             columns: ["updated_by"];
@@ -394,6 +482,7 @@ export type Database = {
           reason: string | null;
           stock_after: number;
           stock_before: number;
+          store_id: string | null;
           type: string;
           variant_id: string;
         };
@@ -407,6 +496,7 @@ export type Database = {
           reason?: string | null;
           stock_after: number;
           stock_before: number;
+          store_id?: string | null;
           type: string;
           variant_id: string;
         };
@@ -419,6 +509,7 @@ export type Database = {
           reason?: string | null;
           stock_after?: number;
           stock_before?: number;
+          store_id?: string | null;
           type?: string;
           variant_id?: string;
         };
@@ -438,10 +529,117 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "stock_movements_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_movements_store_order_item_fkey";
+            columns: ["store_id", "order_item_id"];
+            isOneToOne: false;
+            referencedRelation: "order_items";
+            referencedColumns: ["store_id", "id"];
+          },
+          {
+            foreignKeyName: "stock_movements_store_variant_fkey";
+            columns: ["store_id", "variant_id"];
+            isOneToOne: false;
+            referencedRelation: "product_variants";
+            referencedColumns: ["store_id", "id"];
+          },
+          {
             foreignKeyName: "stock_movements_variant_id_fkey";
             columns: ["variant_id"];
             isOneToOne: false;
             referencedRelation: "product_variants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      store_members: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          is_active: boolean;
+          role: string;
+          store_id: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          is_active?: boolean;
+          role: string;
+          store_id: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          is_active?: boolean;
+          role?: string;
+          store_id?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "store_members_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "store_members_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "store_members_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stores: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          is_active: boolean;
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stores_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];

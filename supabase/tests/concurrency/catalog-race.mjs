@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { assertLocalUrl } from "../lib/local-guard.mjs";
 
 const URL =
   process.env.DB_URL ??
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-if (!/@(127\.0\.0\.1|localhost):/.test(URL))
-  throw new Error("Refusing to run against a non-local database");
+assertLocalUrl(URL, "database URL");
 
 const connect = async () => {
   const c = new pg.Client({ connectionString: URL });

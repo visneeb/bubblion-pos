@@ -6,6 +6,7 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { assertLocalUrl } from "../lib/local-guard.mjs";
 
 // Local credentials come from the CLI at run time (never stored, never printed).
 const env = Object.fromEntries(
@@ -18,8 +19,7 @@ const env = Object.fromEntries(
     .filter(Boolean)
     .map((m) => [m[1], m[2]]),
 );
-if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(env.API_URL ?? ""))
-  throw new Error("Refusing to run against a non-local stack");
+assertLocalUrl(env.API_URL, "API URL");
 
 const run = randomUUID().slice(0, 8);
 const PASSWORD = "Passw0rd!test";

@@ -20,7 +20,8 @@ export function useCatalog() {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, name, description, is_active, category_id, image_path, categories(id, name, is_active), product_variants(id, name, sku, price_satang, stock, is_active, image_path)",
+          // Hints name the store-scoped composite keys: each pair of tables has two keys since M6B-2, which makes a bare embed ambiguous (PGRST201).
+          "id, name, description, is_active, category_id, image_path, categories!products_store_category_fkey(id, name, is_active), product_variants!product_variants_store_product_fkey(id, name, sku, price_satang, stock, is_active, image_path)",
         )
         .order("name")
         .order("created_at", { referencedTable: "product_variants" });

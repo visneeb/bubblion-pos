@@ -50,7 +50,10 @@ export function useVariantHeader(variantId: string) {
     queryFn: async (): Promise<VariantHeader | null> => {
       const { data, error } = await supabase
         .from("product_variants")
-        .select("id, name, sku, stock, is_active, products(name)")
+        // The hint names the store-scoped composite key: products and variants are linked by two keys since M6B-2.
+        .select(
+          "id, name, sku, stock, is_active, products!product_variants_store_product_fkey(name)",
+        )
         .eq("id", variantId)
         .maybeSingle();
       if (error) throw error;

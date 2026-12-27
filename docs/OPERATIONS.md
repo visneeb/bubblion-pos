@@ -187,3 +187,26 @@ Safe manual cleanup:
 5. Re-run the report right before deleting and after, and record both counts.
 6. **Never empty the bucket and never delete by folder prefix** such as `products/<id>/`: the live image of that product is in the same folder as its orphans.
 7. Take Production steps only with explicit approval; do not run any of this against Production as a test.
+
+
+## 5. M6B-1 local membership mapping and rollback (dev/test only, never Cloud)
+
+**Membership mapping.** The reviewed mapping file lives outside the repository (the script refuses a path inside it). Dry-run is the default and writes nothing:
+
+```
+node supabase/tests/comic-square-members.mjs --mapping <file>
+node supabase/tests/comic-square-members.mjs --mapping <file> --apply   # only after explicit authorization
+```
+
+It refuses non-local targets, resolves accounts by exact email (missing or ambiguous aborts), never changes `profiles`, requires at least one active owner, and never accepts an active membership for `m3-inactive@example.com`. Re-running an applied mapping reports NOOP.
+
+**Before any M6B-1 style change:** take a local `pg_dump -Fc` and a Storage object list into a folder outside the repository; run the read-only baseline probe before and after and diff them.
+
+**Rollback of M6B-1.** `supabase/rollback/20260101000600_multi_store_expand.down.sql` removes the triggers, the `store_id` columns and the two new tables in one block. It is safe only while M6B-2 / M6C are not applied, only Comic Square exists, and `store_members` is empty (export memberships first). Orders and stock written after the migration are kept. After running it, mark the history with `npx supabase migration repair --status reverted 20260101000600`. Once a second store holds data, use a forward fix, not this script. Never use `supabase db reset` on a database that holds data you want to keep.
+
+
+## 6. M6B-2 local environment guard and rollback (dev/test only, never Cloud)
+
+**Environment files.** `.env` and `.env.local` must both hold the **local** stack (`VITE_SUPABASE_URL=http://127.0.0.1:54321`). Dev server, tests and local builds abort with a message (never the value) when `VITE_SUPABASE_URL` is anything else; only a Vercel build (`VERCEL` is set) may use a hosted project, and its values live in the Vercel dashboard, never in these files. The dev/test scripts under `supabase/tests/` additionally refuse any non-local host by parsed hostname. Do not use `--db-url`, `--linked`, `--remote` or `supabase link` for local work.
+
+**Rollback of M6B-2.** `supabase/rollback/20260101000601_multi_store_constraints.down.sql` (not a migration; run by hand against the LOCAL database after a fresh backup) drops the composite keys and the per-store rules and restores the M6B-1 shape (global category-name and SKU uniqueness, the `settings` primary key on `id`). It changes no data and refuses unless only Comic Square exists, `settings` has exactly one row and names / SKUs are still globally unique. Afterwards run `npx supabase migration repair --status reverted 20260101000601`. If a second store holds data, use a forward fix instead. Revert the three hinted selects (`useStock.ts`, `useCatalog.ts`) only together with dropping the composite keys.

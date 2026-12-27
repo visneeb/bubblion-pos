@@ -6,6 +6,7 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { assertLocalUrl } from "../lib/local-guard.mjs";
 
 const env = Object.fromEntries(
   execSync("npx --no-install supabase status -o env", {
@@ -17,8 +18,7 @@ const env = Object.fromEntries(
     .filter(Boolean)
     .map((m) => [m[1], m[2]]),
 );
-if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(env.API_URL ?? ""))
-  throw new Error("Refusing to run against a non-local stack");
+assertLocalUrl(env.API_URL, "API URL");
 
 const run = randomUUID().slice(0, 8);
 const BUCKET = "product-images";
