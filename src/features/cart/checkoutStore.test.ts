@@ -760,6 +760,39 @@ describe("server-side discard of an unconfirmed sale", () => {
       expect(co().phase.name).toBe("unconfirmed");
     }
   });
+  it.each(["a network exception", "a timeout", "a malformed body", "an unknown server error"])(
+    "%s (the API reports uncertain): nothing is cleared, a retry uses the original key, a later confirmed discard clears only that attempt",
+    async () => {
+      const a = await unconfirmed();
+      const savedBefore = mem.get(savedKey("alice"));
+      const cartBefore = JSON.stringify(cart().lines);
+      lookup.mockResolvedValue("none");
+      serverDiscard.mockResolvedValueOnce("uncertain");
+      expect(await co().discard()).toBe("uncertain");
+      expect(co().phase.name).toBe("unconfirmed");
+      expect((co().phase as { attempt: { key: string } }).attempt.key).toBe(a.key);
+      expect(mem.get(savedKey("alice"))).toBe(savedBefore);
+      expect(JSON.parse(savedBefore ?? "{}").key).toBe(a.key);
+      expect(JSON.stringify(cart().lines)).toBe(cartBefore);
+      expect(cart().locked).toBe(true);
+      // a retry resends the ORIGINAL attempt (same key)
+      rpc.mockResolvedValueOnce(unknown);
+      co().retry(true);
+      await flush();
+      expect(rpc.mock.calls.at(-1)?.[0]).toMatchObject({ key: a.key });
+      expect(co().phase.name).toBe("unconfirmed");
+      expect(mem.get(savedKey("alice"))).toBe(savedBefore);
+      // a later confirmed discard clears only the matching attempt; a newer one saved meanwhile stays
+      serverDiscard.mockImplementationOnce(async () => {
+        co().bind(null);
+        mem.set(savedKey("alice"), JSON.stringify({ ...mk(), key: "77777777-7777-4777-8777-777777777777" }));
+        bindAs("alice");
+        return "discarded";
+      });
+      expect(await co().discard()).toBe("discarded");
+      expect(JSON.parse(mem.get(savedKey("alice")) ?? "{}").key).toBe("77777777-7777-4777-8777-777777777777");
+    },
+  );
   it("a retry of a discarded key (ATTEMPT_DISCARDED) proves no order: failed, attempt cleared", async () => {
     await unconfirmed();
     rpc.mockResolvedValueOnce({ kind: "rejected", code: "ATTEMPT_DISCARDED" });

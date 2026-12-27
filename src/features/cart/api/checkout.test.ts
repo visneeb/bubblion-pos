@@ -4,13 +4,17 @@ import { makeAttempt } from "../domain/checkout";
 const h = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
   result: { data: null as unknown, error: null as unknown },
+  thrown: null as Error | null, // a transport failure: the call itself rejects (offline, timeout, aborted)
   reg: { data: null as unknown, error: null as unknown } as { data: unknown; error: unknown } | "throw",
 }));
 vi.mock("@/shared/lib/supabase", () => ({
   supabase: {
     rpc: async (fn: string, args: Record<string, unknown>) => {
       h.calls.push({ fn, args });
-      if (fn !== "begin_checkout_attempt") return h.result;
+      if (fn !== "begin_checkout_attempt") {
+        if (h.thrown) throw h.thrown;
+        return h.result;
+      }
       if (h.reg === "throw") throw new Error("offline");
       return h.reg;
     },
@@ -31,6 +35,7 @@ const attempt = makeAttempt({
 beforeEach(() => {
   h.calls = [];
   h.result = { data: null, error: null };
+  h.thrown = null;
   h.reg = { data: { status: "registered" }, error: null };
 });
 
@@ -108,6 +113,26 @@ describe("registration before checkout (609)", () => {
     await submitCheckout(attempt, false);
     expect(h.calls[0]?.args.p_key).toBe(attempt.key);
     expect(h.calls[1]?.args.p_client_request_id).toBe(attempt.key);
+  });
+});
+
+describe("discardAttempt transport failures", () => {
+  it.each([
+    ["a network exception", new TypeError("Failed to fetch")],
+    ["a timeout exception", Object.assign(new Error("The operation timed out"), { name: "TimeoutError" })],
+    ["an aborted request", Object.assign(new Error("aborted"), { name: "AbortError" })],
+  ])("%s is uncertain (never a discard, never a throw)", async (_n, err) => {
+    h.thrown = err;
+    await expect(discardAttempt(A, attempt.key)).resolves.toBe("uncertain");
+    expect(h.calls.map((c) => c.fn)).toEqual(["discard_checkout_attempt"]);
+  });
+  it("a body with a null error but no data is uncertain", async () => {
+    h.result = { data: null, error: null };
+    await expect(discardAttempt(A, attempt.key)).resolves.toBe("uncertain");
+  });
+  it("an error object without a message is uncertain", async () => {
+    h.result = { data: null, error: {} };
+    await expect(discardAttempt(A, attempt.key)).resolves.toBe("uncertain");
   });
 });
 
