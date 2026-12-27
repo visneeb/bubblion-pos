@@ -72,7 +72,7 @@ select throws_ok($$insert into storage.objects (bucket_id, name) values ('store-
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'c1000000-0000-4000-8000-00000000000a/promptpay/d1000000-0000-4000-8000-000000000001.webp')$$, '42501', null, 'a plain seller cannot upload a QR');
 select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name like 'c1000000-0000-4000-8000-00000000000a/%'), 2, 'seller A reads the Store A QR objects');
-select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'seller A reads the legacy QR (Store A settings point at it)');
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 0, 'seller A (a Store whose settings merely name the legacy path) does NOT read the legacy QR: it is Comic Square''s (606)');
 select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name like 'c1000000-0000-4000-8000-00000000000b/%'), 0, 'seller A reads no Store B QR');
 reset role; select set_config('request.jwt.claims', '{"sub":"a2000000-0000-4000-8000-000000000005","role":"authenticated"}', true); set local role authenticated;
 select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and (name like 'c1000000-0000-4000-8000-00000000000a/%' or name = 'promptpay/test-qr.png')), 0, 'owner B reads no Store A QR, nor the legacy QR');

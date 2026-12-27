@@ -47,6 +47,27 @@ export function decideSwitch(
   return targetId === currentId ? "same" : "switch";
 }
 
+/**
+ * What the gate shows. While a sale is unresolved the Store being shown is HELD: if my_stores() stops listing it
+ * (membership revoked, refreshed on focus) the UI keeps that Store, flagged as revoked, instead of silently moving the
+ * seller to another Store mid-sale. Only the database decides what the revoked member may still do (every RPC re-checks
+ * membership, so their writes are refused); this only keeps the screen and the saved attempt where they are.
+ */
+export function holdDuringSale(
+  stores: readonly MyStore[],
+  resolved: MyStore | null,
+  shown: MyStore | null,
+  blocked: boolean,
+): { store: MyStore | null; revoked: boolean } {
+  if (blocked && shown) {
+    const still = stores.find((s) => s.store_id === shown.store_id);
+    return still
+      ? { store: still, revoked: false }
+      : { store: shown, revoked: true };
+  }
+  return { store: resolved, revoked: false };
+}
+
 /** A Store change is refused while a sale is being sent, unconfirmed, or waiting for the customer's QR payment. */
 export const SWITCH_BLOCKED_MESSAGE =
   "Finish or cancel the current sale before switching stores.";

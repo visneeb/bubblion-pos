@@ -25,6 +25,7 @@ let A, B;
 const users = [];
 const initial = new Map(); // variant -> stock inserted directly (no movement)
 const holders = [];
+const newStores = []; // Stores created by test 9, removed in cleanup
 const reconnect = connect;
 
 const one = async (sql, params) => (await admin.query(sql, params)).rows[0];
@@ -253,6 +254,28 @@ try {
     }
   });
 
+  await test("9. concurrent init_store_settings (8 sessions, Owner + Seller + other Store's Owner): one row, one created=true, Seller/other Owner FORBIDDEN (20 rounds)", async () => {
+    const INIT = "select public.init_store_settings($1::uuid) as r";
+    for (let r = 0; r < 20; r++) {
+      const fresh = await createStore(admin, `sr-init-${run}-${r}`);
+      newStores.push(fresh);
+      const owner = await createMember(admin, { storeId: fresh, role: "owner", tag: "sr-io" });
+      const seller = await createMember(admin, { storeId: fresh, tag: "sr-is" });
+      users.push(owner, seller);
+      const out = await Promise.all([
+        ...holders.slice(0, 6).map((h) => rpc(h, owner, INIT, [fresh], "init_store_settings")),
+        rpc(holders[6], seller, INIT, [fresh], "init_store_settings"),
+        rpc(holders[7], a1, INIT, [fresh], "init_store_settings"), // a1 is a member of Store A only
+      ]);
+      const ok = out.slice(0, 6);
+      assert.ok(ok.every((q) => q.ok), JSON.stringify(ok.filter((q) => !q.ok)));
+      assert.equal(ok.filter((q) => q.r.created).length, 1, "exactly one creator");
+      assert.deepEqual(out.slice(6).map((q) => q.code), ["FORBIDDEN", "FORBIDDEN"]);
+      const n = await one("select count(*)::int n from public.settings where store_id = $1", [fresh]);
+      assert.equal(n.n, 1, "one settings row");
+    }
+  });
+
   await test("global: no cross-Store rows, no negative stock, no idle transactions, no deadlock/serialization failures", async () => {
     const x = await one(
       `select
@@ -270,7 +293,7 @@ try {
   });
 } finally {
   await Promise.allSettled(holders.map((h) => h.c.end()));
-  if (A) await cleanupRun(admin, { storeIds: [A, B].filter(Boolean), userIds: users });
+  if (A) await cleanupRun(admin, { storeIds: [A, B, ...newStores].filter(Boolean), userIds: users });
   await admin.end();
 }
 

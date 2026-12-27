@@ -7,6 +7,8 @@ import { Button } from "@/shared/ui/Button";
 import { useMyStores } from "./api/useMyStores";
 import {
   decideSwitch,
+  holdDuringSale,
+  type MyStore,
   resolveActiveStore,
   toActiveStore,
 } from "./domain/stores";
@@ -64,8 +66,16 @@ export function StoreGate({
     readStorePreference(userId),
   );
   const stores = query.data;
-  const current = stores ? resolveActiveStore(stores, picked) : null;
+  // The Store last rendered below the gate. Kept so a sale in progress is not moved if the membership disappears.
+  const [shown, setShown] = useState<MyStore | null>(null);
+  const resolved = stores ? resolveActiveStore(stores, picked) : null;
+  const held = stores
+    ? holdDuringSale(stores, resolved, shown, switchBlocked)
+    : { store: null, revoked: false };
+  const current = held.store;
+  const revoked = held.revoked;
   const currentId = current?.store_id ?? null;
+  if (stores && currentId !== (shown?.store_id ?? null)) setShown(current);
 
   const select = useCallback(
     (storeId: string) => {
@@ -162,6 +172,18 @@ export function StoreGate({
     <SwitcherContext.Provider value={switcher}>
       {/* Keyed by Store: every screen below remounts on a switch, so no component state survives into the other Store. */}
       <ActiveStoreProvider key={active.storeId} value={active}>
+        {revoked && (
+          <div
+            role="alert"
+            className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 bg-destructive px-4 py-2 text-sm text-destructive-foreground"
+          >
+            <span>
+              Your access to {active.name} was removed. Finish or cancel this
+              sale; the store will refuse any further changes.
+            </span>
+            {switchAccount}
+          </div>
+        )}
         {children}
       </ActiveStoreProvider>
     </SwitcherContext.Provider>

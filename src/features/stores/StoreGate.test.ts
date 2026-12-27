@@ -19,8 +19,8 @@ const { StoreGate } = await import("./StoreGate");
 const { myStoresKey } = await import("./api/useMyStores");
 const { useActiveStore } = await import("@/shared/lib/activeStore");
 
-const A = { store_id: "a", name: "Comic Square", role: "owner" };
-const B = { store_id: "b", name: "Second Booth", role: "seller" };
+const A = { store_id: "a", name: "Comic Square", role: "owner" as const };
+const B = { store_id: "b", name: "Second Booth", role: "seller" as const };
 
 function Probe() {
   const s = useActiveStore();
@@ -172,5 +172,80 @@ describe("StoreGate select handler", () => {
 
   it("with no Store access there is no switcher at all", () => {
     expect(render([])).not.toContain("ACTIVE:");
+  });
+});
+
+// ---- membership revoked during a sale -------------------------------------------------------------------------
+// UI logic only (what the gate shows and refuses). That a revoked member's WRITES are refused is a DATABASE property,
+// covered by pgTAP 13 (checkout / adjust_stock / preview_checkout -> FORBIDDEN, my_stores() empty) and, for a retry
+// with the same key, by the order of checks in checkout (membership before the replay lookup).
+const { holdDuringSale } = await import("./domain/stores");
+const { initialPhase, storeSwitchBlocked, transition } = await import(
+  "@/features/cart/domain/checkoutMachine"
+);
+
+type Attempt = Parameters<typeof initialPhase>[0] & object;
+const attempt = { key: "k" } as unknown as Attempt; // the machine never looks inside it
+const phases = {
+  idle: { name: "reviewing" as const },
+  submitting: transition(
+    { name: "reviewing" },
+    { type: "SUBMIT", attempt, online: true },
+  ),
+  awaitingQr: transition({ name: "reviewing" }, { type: "START_QR" }),
+  lostConnection: transition(
+    transition({ name: "reviewing" }, { type: "SUBMIT", attempt, online: true }),
+    { type: "UNKNOWN" },
+  ),
+  retryingSameKey: transition(
+    transition(
+      transition({ name: "reviewing" }, { type: "SUBMIT", attempt, online: true }),
+      { type: "UNKNOWN" },
+    ),
+    { type: "RETRY", online: true },
+  ),
+};
+
+describe("holdDuringSale: membership revoked mid-sale", () => {
+  const stillThere = [SB]; // SA's membership is gone after the refresh
+  const hold = (phase: { name: string }, shown = SA) =>
+    holdDuringSale(
+      stillThere,
+      SB, // what a plain re-resolve would pick: the only remaining Store
+      shown,
+      storeSwitchBlocked(phase as Parameters<typeof storeSwitchBlocked>[0]),
+    );
+
+  it("idle session: the Store simply changes (nothing to protect)", () => {
+    expect(hold(phases.idle)).toEqual({ store: SB, revoked: false });
+  });
+  for (const name of [
+    "submitting",
+    "awaitingQr",
+    "lostConnection",
+    "retryingSameKey",
+  ] as const)
+    it(`${name}: the revoked Store is kept and flagged, not swapped for another`, () => {
+      expect(phases[name].name).not.toBe("reviewing");
+      expect(hold(phases[name])).toEqual({ store: SA, revoked: true });
+    });
+  it("a list refresh that still contains the Store changes nothing while the sale is unresolved", () => {
+    const r = holdDuringSale([SA, SB], SB, SA, true);
+    expect(r).toEqual({ store: SA, revoked: false });
+  });
+  it("once the sale is safely resolved (unblocked) the Store re-resolves", () => {
+    expect(holdDuringSale([SB], SB, SA, false)).toEqual({
+      store: SB,
+      revoked: false,
+    });
+    expect(holdDuringSale([], null, SA, false)).toEqual({
+      store: null,
+      revoked: false,
+    }); // no access at all -> the gate's "No store access" card
+  });
+  it("manual switching stays refused for every unresolved phase, even to a valid Store", () => {
+    for (const name of ["submitting", "awaitingQr", "lostConnection", "retryingSameKey"] as const)
+      expect(storeSwitchBlocked(phases[name])).toBe(true);
+    expect(storeSwitchBlocked(phases.idle)).toBe(false);
   });
 });

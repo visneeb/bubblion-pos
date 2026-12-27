@@ -687,6 +687,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      init_store_settings: { Args: { p_store_id: string }; Returns: Json };
       is_active_seller: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean };
       my_stores: {

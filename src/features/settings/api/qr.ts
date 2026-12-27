@@ -62,6 +62,12 @@ export function qrDeps(storeId: string): ImageDeps {
       if (error) throw error;
     },
     async commit(next, expected) {
+      // A new Store has no settings row yet; this creates it (Owner only, idempotent, never overwrites). Without it the
+      // update below would match zero rows and read as a lost race.
+      const init = await supabase.rpc("init_store_settings", {
+        p_store_id: storeId,
+      });
+      if (init.error) throw init.error;
       // Compare-and-set on the current value: a replacement by another owner (or tab) is detected, not overwritten.
       const base = supabase
         .from("settings")

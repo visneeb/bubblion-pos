@@ -138,7 +138,7 @@ select is((select count(*)::int from storage.objects where bucket_id = 'store-as
 update public.settings set promptpay_qr_url = 'promptpay/test-qr.png' where store_id = 'ffffffff-0000-4000-8000-0000000000f1';
 select is((select promptpay_qr_url from public.settings where store_id = 'ffffffff-0000-4000-8000-0000000000f1'), 'promptpay/test-qr.png', 'owner can still select the legacy PNG');
 delete from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png';
-select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'the referenced legacy PNG cannot be deleted');
+reset role; select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'the referenced legacy PNG cannot be deleted (checked as superuser: since 606 a non-Comic-Square owner cannot even see it)');
 reset role;
 
 select * from finish();

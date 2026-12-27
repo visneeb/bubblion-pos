@@ -51,7 +51,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
             where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
               and p.proname not in ('adjust_stock', 'cancel_order', 'checkout', 'create_product',
                                     'dashboard_summary', 'is_active_seller', 'is_owner', 'is_store_member', 'is_store_owner',
-                                    'my_stores', 'shares_store_with', 'preview_checkout',
+                                    'init_store_settings', 'my_stores', 'shares_store_with', 'preview_checkout',
                                     'set_product_active', 'set_variant_active')),
   0, 'authenticated can execute only the intended public functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
