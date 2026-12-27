@@ -705,6 +705,61 @@ describe("server-side discard of an unconfirmed sale", () => {
     await flush();
     expect(serverDiscard).not.toHaveBeenCalled();
   });
+  it("ATTEMPT_UNREGISTERED (purged / never registered) is definite but closes nothing: attempt, saved copy and cart are all kept", async () => {
+    const a = await unconfirmed();
+    lookup.mockResolvedValueOnce("none"); // server-confirmed no order at read-back
+    serverDiscard.mockResolvedValueOnce("unregistered");
+    expect(await co().discard()).toBe("unregistered");
+    expect(co().phase.name).toBe("unconfirmed");
+    expect(JSON.parse(mem.get(savedKey("alice")) ?? "{}").key).toBe(a.key);
+    expect(cart().lines).toHaveLength(1);
+    expect(cart().locked).toBe(true);
+  });
+  it("ATTEMPT_UNREGISTERED never asks the server for anything else and the same key can be retried", async () => {
+    const a = await unconfirmed();
+    lookup.mockResolvedValue("none");
+    serverDiscard.mockResolvedValueOnce("unregistered");
+    expect(await co().discard()).toBe("unregistered");
+    rpc.mockResolvedValueOnce(ok({ ...receipt, replayed: true }));
+    co().retry(true);
+    await flush();
+    expect(rpc.mock.calls.at(-1)?.[0]).toMatchObject({ key: a.key });
+    expect(co().phase.name).toBe("completed");
+  });
+  it("a completed sale found by the read-back is never reported as unregistered or cleared", async () => {
+    await unconfirmed();
+    lookup.mockResolvedValueOnce("exists");
+    expect(await co().discard()).toBe("exists");
+    expect(serverDiscard).not.toHaveBeenCalled();
+    expect(mem.has(savedKey("alice"))).toBe(true);
+  });
+  it("a Store switch during the request: the discard of Store A's key clears only Store A's saved attempt", async () => {
+    await unconfirmed();
+    const keyB = scB("alice");
+    const other = JSON.stringify({ ...mk(), storeId: STORE_B, key: "66666666-6666-4666-8666-666666666666" });
+    mem.set("bubblion:checkout:v1:" + keyB, other);
+    lookup.mockResolvedValueOnce("none");
+    serverDiscard.mockImplementationOnce(async () => {
+      co().bind(keyB);
+      cart().bind(keyB);
+      return "discarded";
+    });
+    expect(await co().discard()).toBe("discarded");
+    expect(mem.has(savedKey("alice"))).toBe(false);
+    expect(mem.get("bubblion:checkout:v1:" + keyB)).toBe(other);
+    expect(co().phase.name).toBe("unconfirmed"); // Store B's own restored attempt, not touched by A's answer
+  });
+  it("every non-discarded outcome leaves the cart exactly as it was", async () => {
+    await unconfirmed();
+    const before = JSON.stringify(cart().lines);
+    for (const r of ["busy", "unregistered", "uncertain", "completed"] as const) {
+      lookup.mockResolvedValueOnce("none");
+      serverDiscard.mockResolvedValueOnce(r);
+      await co().discard();
+      expect(JSON.stringify(cart().lines)).toBe(before);
+      expect(co().phase.name).toBe("unconfirmed");
+    }
+  });
   it("a retry of a discarded key (ATTEMPT_DISCARDED) proves no order: failed, attempt cleared", async () => {
     await unconfirmed();
     rpc.mockResolvedValueOnce({ kind: "rejected", code: "ATTEMPT_DISCARDED" });

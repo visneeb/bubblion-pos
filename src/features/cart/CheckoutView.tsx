@@ -93,6 +93,8 @@ const DISCARD_MESSAGES = {
     "This sale exists on the server. Use Check again to load it; it cannot be discarded.",
   uncertain:
     "The server could not confirm whether this sale exists (for example your access to this store ended), so it was kept. Ask an owner to look up the reference, or restore your access and Check again.",
+  unregistered:
+    "The server has no record of this sale being started, so it could not be discarded and was kept on this device. Check again would send it as a new sale, so only do that if the customer is paying. Otherwise ask an owner for help.",
   busy:
     "The original request is still being processed. Wait a few seconds and try Discard again, or use Check again.",
 } as const;

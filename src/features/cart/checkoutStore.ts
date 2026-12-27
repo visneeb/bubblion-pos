@@ -73,7 +73,7 @@ type CheckoutState = {
    * still running, ask again; "uncertain": the server could not say (offline, access revoked): nothing changes.
    * The cart is never cleared.
    */
-  discard: () => Promise<"discarded" | "exists" | "busy" | "uncertain">;
+  discard: () => Promise<"discarded" | "exists" | "busy" | "unregistered" | "uncertain">;
   /** Customer chose PromptPay: show the QR. Creates nothing in the database. */
   startQr: () => void;
   /** Back from the QR step to the payment choice. */
@@ -159,6 +159,8 @@ export const useCheckoutStore = create<CheckoutState>()((set, get) => {
       if (found !== "none") return found;
       const res = await discardAttempt(phase.attempt.storeId, phase.attempt.key);
       if (res === "completed") return "exists";
+      // "unregistered" is definite but closes NOTHING on the server (no tombstone: the key has no owner to bind one to), and a retry
+      // re-registers the same key, so another tab or device holding this attempt could still complete it. The attempt is kept.
       if (res !== "discarded") return res;
       // The server closed this key for good, whatever the screen did meanwhile: drop the saved copy of THIS attempt
       // (checked by key, so another attempt saved since is never touched), even if the owner changed.

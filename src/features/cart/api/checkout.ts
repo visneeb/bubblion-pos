@@ -64,13 +64,20 @@ export async function findOrderByKey(
 export async function discardAttempt(
   storeId: string,
   key: string,
-): Promise<"discarded" | "completed" | "busy" | "uncertain"> {
+): Promise<"discarded" | "completed" | "busy" | "unregistered" | "uncertain"> {
   try {
     const { data, error } = await supabase.rpc("discard_checkout_attempt", {
       p_store_id: storeId,
       p_key: key,
     });
-    if (error) return error.message?.trim() === "ATTEMPT_BUSY" ? "busy" : "uncertain";
+    if (error) {
+      const msg = error.message?.trim();
+      if (msg === "ATTEMPT_BUSY") return "busy";
+      // Definite answer: the server holds no registration for this key (never registered, or purged after 7 days).
+      // It writes NOTHING, so it is not a discard: the key is not closed (see checkoutStore.discard).
+      if (msg === "ATTEMPT_UNREGISTERED") return "unregistered";
+      return "uncertain";
+    }
     const r = z.object({ status: z.enum(["discarded", "completed"]) }).safeParse(data);
     return r.success ? r.data.status : "uncertain";
   } catch {

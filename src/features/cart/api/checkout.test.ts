@@ -16,7 +16,7 @@ vi.mock("@/shared/lib/supabase", () => ({
     },
   },
 }));
-const { previewCheckout, submitCheckout } = await import("./checkout");
+const { discardAttempt, previewCheckout, submitCheckout } = await import("./checkout");
 
 const A = "33333333-3333-4333-8333-333333333333";
 const V = "00000000-0000-0000-0000-0000000000b1";
@@ -108,5 +108,22 @@ describe("registration before checkout (609)", () => {
     await submitCheckout(attempt, false);
     expect(h.calls[0]?.args.p_key).toBe(attempt.key);
     expect(h.calls[1]?.args.p_client_request_id).toBe(attempt.key);
+  });
+});
+
+describe("discardAttempt answer mapping", () => {
+  it.each([
+    ["a discarded key", { data: { status: "discarded" }, error: null }, "discarded"],
+    ["a completed sale", { data: { status: "completed", order_id: "x" }, error: null }, "completed"],
+    ["ATTEMPT_BUSY", { data: null, error: { message: "ATTEMPT_BUSY" } }, "busy"],
+    ["ATTEMPT_UNREGISTERED", { data: null, error: { message: "ATTEMPT_UNREGISTERED" } }, "unregistered"],
+    ["FORBIDDEN", { data: null, error: { message: "FORBIDDEN" } }, "uncertain"],
+    ["VALIDATION", { data: null, error: { message: "VALIDATION" } }, "uncertain"],
+    ["an unknown server error", { data: null, error: { message: "boom" } }, "uncertain"],
+    ["a malformed body", { data: { status: "?" }, error: null }, "uncertain"],
+  ])("%s -> %s", async (_n, result, expected) => {
+    h.result = result;
+    await expect(discardAttempt(A, attempt.key)).resolves.toBe(expected);
+    expect(h.calls[0]).toEqual({ fn: "discard_checkout_attempt", args: { p_store_id: A, p_key: attempt.key } });
   });
 });
