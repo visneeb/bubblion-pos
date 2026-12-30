@@ -152,7 +152,10 @@ try {
       await db.query("delete from public.products where id = $1", [id]);
     }
     for (const id of userIds) {
+      // 610: disposable-DB cleanup skips the keep_last_owner guard for this delete only
+      await db.query("set session_replication_role = replica");
       await db.query("delete from public.store_members where user_id = $1", [id]);
+      await db.query("set session_replication_role = origin");
       await db.query("delete from public.profiles where id = $1", [id]);
       await admin.auth.admin.deleteUser(id);
     }

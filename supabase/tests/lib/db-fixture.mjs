@@ -75,12 +75,15 @@ export async function cleanupRun(admin, { storeIds, userIds }) {
     "delete from public.products where store_id = any($1)",
     "delete from public.categories where store_id = any($1)",
     "delete from public.settings where store_id = any($1)",
-    "delete from public.store_members where store_id = any($1)",
-    "delete from public.stores where id = any($1)",
   ])
     await admin.query(sql, [storeIds]);
-  await admin.query("delete from public.stock_movements where performed_by = any($1)", [userIds]);
+  // 610: keep_last_owner refuses removing a Store's last Owner; this disposable-DB cleanup skips triggers for the membership deletes only (same as the tombstone delete above).
+  await admin.query("set session_replication_role = replica");
+  await admin.query("delete from public.store_members where store_id = any($1)", [storeIds]);
   await admin.query("delete from public.store_members where user_id = any($1)", [userIds]);
+  await admin.query("set session_replication_role = origin");
+  await admin.query("delete from public.stores where id = any($1)", [storeIds]);
+  await admin.query("delete from public.stock_movements where performed_by = any($1)", [userIds]);
   await admin.query("delete from public.profiles where id = any($1)", [userIds]);
   await admin.query("delete from auth.users where id = any($1)", [userIds]);
 }
