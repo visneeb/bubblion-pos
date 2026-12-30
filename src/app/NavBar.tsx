@@ -66,7 +66,7 @@ export function NavBar({ profile }: { profile: Profile }) {
             end={end}
             className={({ isActive }) =>
               cn(
-                "flex min-h-13 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors duration-200 motion-reduce:transition-none",
+                "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors duration-200 motion-reduce:transition-none",
                 isActive
                   ? "bg-primary-container text-primary-container-foreground"
                   : "text-muted-foreground hover:bg-accent",

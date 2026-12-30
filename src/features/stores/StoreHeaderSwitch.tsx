@@ -9,16 +9,16 @@ export function StoreHeaderSwitch() {
   if (!sw) return null;
   if (sw.stores.length < 2)
     return (
-      <span className="inline-flex max-w-40 items-center gap-1.5 truncate text-sm font-semibold">
+      <span className="flex min-h-11 w-full items-center gap-1.5 truncate text-sm font-semibold sm:inline-flex sm:max-w-48 sm:w-auto">
         <Store className="size-4 shrink-0" aria-hidden /> {sw.active.name}
       </span>
     );
   return (
-    <span title={sw.blocked ? SWITCH_BLOCKED_MESSAGE : undefined}>
+    <span className="block w-full sm:w-auto" title={sw.blocked ? SWITCH_BLOCKED_MESSAGE : undefined}>
       <Select
         aria-label="Switch store"
         variant="pill"
-        className="max-w-48"
+        className="w-full sm:max-w-48"
         value={sw.active.storeId}
         disabled={sw.blocked}
         onChange={(id) => sw.select(id)}

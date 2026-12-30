@@ -18,11 +18,13 @@ export function AppHeader({ children }: { children?: ReactNode }) {
         />
         <h1 className="text-lg font-bold">Bubblion POS</h1>
       </div>
+      {/* Phones: the store control gets its own full-width row under the logo row */}
+      {children && <div className="order-last w-full sm:order-none sm:ml-auto sm:w-auto">{children}</div>}
       <div className="flex items-center gap-2">
         <span
           role="status"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold sm:px-3",
             online
               ? "bg-success-container text-success-container-foreground"
               : "bg-warning-container text-warning-container-foreground",
@@ -33,9 +35,8 @@ export function AppHeader({ children }: { children?: ReactNode }) {
           ) : (
             <WifiOff className="size-3.5" aria-hidden />
           )}
-          {online ? "Online" : "Offline"}
+          <span className="max-sm:sr-only">{online ? "Online" : "Offline"}</span>
         </span>
-        {children}
         <ThemeToggle />
       </div>
     </header>

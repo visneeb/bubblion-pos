@@ -76,7 +76,7 @@ export function AccountMenu({ profile }: { profile: Profile }) {
           aria-label="Account"
           className={cn(
             menuPanel,
-            "absolute bottom-full right-0 mb-2 w-64 p-2 md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-3",
+            "absolute bottom-full right-0 mb-2 max-h-[70dvh] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto p-2 md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-3",
           )}
         >
           <div className="px-3 py-2">
