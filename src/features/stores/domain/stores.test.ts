@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decideSwitch,
   parseMyStores,
+  parseStoreName,
   resolveActiveStore,
   toActiveStore,
 } from "./stores";
@@ -59,5 +60,14 @@ describe("parseMyStores", () => {
       storeCount: 2,
       archived: false,
     });
+  });
+});
+
+describe("parseStoreName", () => {
+  it("trims, and refuses blank or over 80 characters", () => {
+    expect(parseStoreName("  Booth C-08 ")).toEqual({ ok: true, value: "Booth C-08" });
+    expect(parseStoreName("   ").ok).toBe(false);
+    expect(parseStoreName("x".repeat(80)).ok).toBe(true);
+    expect(parseStoreName("x".repeat(81)).ok).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import { ThemeToggle } from "./ThemeToggle";
 export function AppHeader({ children }: { children?: ReactNode }) {
   const online = useOnline();
   return (
-    <header className="glass shadow-ambient mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+    <header className="glass shadow-ambient relative z-40 mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
       <div className="flex items-center gap-3">
         <img
           src="/logo.png"

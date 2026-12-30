@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 vi.mock("@/shared/lib/supabase", () => ({ supabase: {} }));
+vi.mock("@/shared/hooks/useOnline", () => ({ useOnline: () => true })); // browser-only
 vi.mock("@/shared/ui/AppHeader", () => ({ AppHeader: () => null })); // browser-only (theme toggle)
 
 const { StoreGate } = await import("./StoreGate");
@@ -59,6 +60,7 @@ describe("StoreGate", () => {
     const html = render([]);
     expect(html).toContain("No store access");
     expect(html).toContain("SWITCH-ACCOUNT");
+    expect(html).toContain("Create store"); // a new account can open its own store
     expect(html).not.toContain("ACTIVE:");
   });
   it("one Store: used without asking, with its membership role", () => {

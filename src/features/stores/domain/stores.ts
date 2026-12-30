@@ -73,3 +73,13 @@ export function holdDuringSale(
 /** A Store change is refused while a sale is being sent, unconfirmed, or waiting for the customer's QR payment. */
 export const SWITCH_BLOCKED_MESSAGE =
   "Finish or cancel the current sale before switching stores.";
+
+/** Shapes the input only; the database re-checks (trim, 1..80, STORE_LIMIT). */
+export function parseStoreName(
+  input: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const v = input.trim();
+  if (!v) return { ok: false, error: "Enter a store name" };
+  if (v.length > 80) return { ok: false, error: "Keep it under 80 characters" };
+  return { ok: true, value: v };
+}

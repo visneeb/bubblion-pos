@@ -9,7 +9,7 @@ import {
 import { CategoriesPage } from "@/features/categories";
 import { ProductFormPage, StockPage } from "@/features/products";
 import { SettingsPage } from "@/features/settings";
-import { StoreGate } from "@/features/stores";
+import { CreateStorePage, StoreGate } from "@/features/stores";
 import { Button } from "@/shared/ui/Button";
 import { AppShell } from "./AppShell";
 import { SignedInHome } from "./SignedInHome";
@@ -52,6 +52,7 @@ export default function App() {
                   path="settings"
                   element={<SettingsPage profile={profile} />}
                 />
+                <Route path="stores/new" element={<CreateStorePage userId={profile.id} />} />
                 <Route path="stock" element={<StockPage />} />
                 <Route path="stock/new" element={<ProductFormPage />} />
                 <Route path="stock/categories" element={<CategoriesPage />} />

@@ -19,6 +19,10 @@ const BY_CODE: Record<string, string> = {
   UPLOAD_FAILED: "The photo could not be uploaded. Check the connection and try again.",
   STORE_ARCHIVED:
     "This store is archived and read-only. An owner can unarchive it.",
+  ALREADY_MEMBER: "That person is already a member of this store.",
+  STORE_LIMIT: "You have reached the limit of 10 stores.",
+  LAST_OWNER:
+    "A store needs at least one active owner. Make someone else an owner first.",
   NOT_SAVED:
     "Nothing was saved. The item may have been removed or you may not have access.",
 };

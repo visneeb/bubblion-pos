@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router";
 import type { Profile } from "@/features/auth/api/useProfile";
 import { useActiveStore } from "@/shared/lib/activeStore";
 import { useEnter } from "@/shared/hooks/useEnter";
+import { StoreHeaderSwitch } from "@/features/stores";
 import { AppHeader } from "@/shared/ui/AppHeader";
 import { NavBar } from "./NavBar";
 
@@ -27,7 +28,9 @@ export function AppShell({ profile }: { profile: Profile }) {
     <div className="min-h-dvh">
       <NavBar profile={profile} />
       <div className="flex min-h-dvh flex-col gap-6 p-4 pb-24 sm:p-6 sm:pb-24 md:pb-6 md:pl-24">
-        <AppHeader />
+        <AppHeader>
+          <StoreHeaderSwitch />
+        </AppHeader>
         <Page key={pathname} />
       </div>
     </div>

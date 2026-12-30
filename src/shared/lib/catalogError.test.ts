@@ -11,6 +11,9 @@ describe("catalogErrorCode", () => {
     "LAST_ACTIVE_VARIANT",
     "NO_ACTIVE_VARIANT",
     "CATEGORY_INACTIVE",
+    "LAST_OWNER",
+    "ALREADY_MEMBER",
+    "STORE_LIMIT",
   ])("reads the RPC code %s from the message", (code) =>
     expect(catalogErrorCode({ message: code, code: "P0001" })).toBe(code),
   );

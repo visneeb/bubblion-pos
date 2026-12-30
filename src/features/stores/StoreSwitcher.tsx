@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
+import { Link } from "react-router";
 import { cn } from "@/shared/lib/utils";
 import { menuItem } from "@/shared/ui/menuStyles";
 import { SWITCH_BLOCKED_MESSAGE } from "./domain/stores";
@@ -35,6 +36,9 @@ export function StoreSwitcher({ onDone }: { onDone?: () => void }) {
           </button>
         ))
       )}
+      <Link to="/stores/new" role="menuitem" onClick={onDone} className={cn(menuItem, "justify-start font-medium")}>
+        <Plus className="size-4" aria-hidden /> Create store
+      </Link>
       {sw.blocked && sw.stores.length > 1 && (
         <p role="note" className="px-2 text-xs text-muted-foreground">
           {SWITCH_BLOCKED_MESSAGE}

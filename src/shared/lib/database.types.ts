@@ -613,6 +613,8 @@ export type Database = {
       };
       stores: {
         Row: {
+          archived_at: string | null;
+          archived_by: string | null;
           created_at: string;
           created_by: string | null;
           id: string;
@@ -621,6 +623,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          archived_at?: string | null;
+          archived_by?: string | null;
           created_at?: string;
           created_by?: string | null;
           id?: string;
@@ -628,6 +632,8 @@ export type Database = {
           name: string;
         };
         Update: {
+          archived_at?: string | null;
+          archived_by?: string | null;
           created_at?: string;
           created_by?: string | null;
           id?: string;
@@ -635,6 +641,13 @@ export type Database = {
           name?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "stores_archived_by_fkey";
+            columns: ["archived_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "stores_created_by_fkey";
             columns: ["created_by"];
@@ -686,6 +699,42 @@ export type Database = {
           p_to: string;
         };
         Returns: Json;
+      };
+      add_store_member: {
+        Args: { p_role: string; p_store_id: string; p_user_id: string };
+        Returns: Json;
+      };
+      update_store_member: {
+        Args: {
+          p_active?: boolean;
+          p_role?: string;
+          p_store_id: string;
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
+      create_store: {
+        Args: { p_name: string };
+        Returns: Json;
+      };
+      add_store_member_by_email: {
+        Args: { p_email: string; p_role: string; p_store_id: string };
+        Returns: Json;
+      };
+      suggest_member_emails: {
+        Args: { p_prefix: string; p_store_id: string };
+        Returns: { email: string }[];
+      };
+      list_store_members: {
+        Args: { p_store_id: string };
+        Returns: {
+          created_at: string;
+          display_name: string;
+          is_active: boolean;
+          profile_active: boolean;
+          role: string;
+          user_id: string;
+        }[];
       };
       begin_checkout_attempt: {
         Args: { p_key: string; p_store_id: string };

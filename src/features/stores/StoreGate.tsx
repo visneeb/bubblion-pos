@@ -15,6 +15,7 @@ import {
 } from "./domain/stores";
 import { readStorePreference, writeStorePreference } from "./storePreference";
 
+import { CreateStoreForm } from "./CreateStoreForm";
 import { SwitcherContext, type Switcher } from "./switcherContext";
 
 function Screen({ children }: { children: ReactNode }) {
@@ -170,8 +171,9 @@ export function StoreGate({
       <Screen>
         <Card
           title="No store access"
-          body="This account is not an active member of any store. Ask the owner to add you, or sign in with another account."
+          body="This account is not a member of any store yet. Ask an owner to add you, or create your own."
         >
+          <CreateStoreForm userId={userId} />
           {switchAccount}
         </Card>
       </Screen>
