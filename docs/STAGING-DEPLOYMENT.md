@@ -41,9 +41,9 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 
 ### A4. Migration deployment
 - [ ] `npx supabase link --project-ref <staging-ref>`
-- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql` and `20260101000200_catalog_integrity.sql`, nothing else.
+- [ ] `npx supabase db push --dry-run`: output lists exactly `20260101000000_schema_rls.sql`, `20260101000100_rpcs.sql`, `20260101000200_catalog_integrity.sql` and `20260101000300_product_images.sql`, nothing else.
 - [ ] `npx supabase db push`
-- [ ] `npx supabase migration list` shows all three applied, local = remote.
+- [ ] `npx supabase migration list` shows all four applied, local = remote.
 - [ ] Confirm `seed.sql` was not applied: `select count(*) from public.products;` = 0 (read-only SQL Editor query).
 - [ ] Types: `npx supabase gen types typescript --linked` has no diff against the committed types file (once the file exists).
 
@@ -52,6 +52,23 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "https://<staging-ref>.supabase.co/au
 - [ ] Storage → Policies show: read for active sellers; insert/update/delete for owner only.
 - [ ] Upload a 3 MiB file and a `.gif` as owner via the Storage API/Dashboard: both rejected (R4: limits are enforced by the Storage API, so test through it, not SQL).
 - [ ] Anon request to `/storage/v1/object/public/store-assets/<any>` returns 400/404, not a file.
+
+### A5b. Storage: `product-images` bucket (M3b migration exists locally; nothing below has been run on Cloud)
+Separate from A5. Do **not** change the A5 checks: `store-assets` stays private and anonymous access to it must keep returning 400/404.
+- [ ] Bucket `product-images` exists, **public = true**, limit 1 MiB, MIME `image/webp` and `image/jpeg` (verify in Dashboard; limits are enforced by the Storage API, test through it).
+- [ ] Storage → Policies for `product-images`: INSERT and DELETE for active sellers with path rules; SELECT for active sellers; **no UPDATE policy**.
+- [ ] Seller uploads a valid image to `products/<existing product id>/<uuid>.webp`: succeeds.
+- [ ] Seller upload to a wrong folder, an unknown product id, a wrong extension, or another bucket: rejected.
+- [ ] Seller uploads a 2 MiB file and an `image/gif`: both rejected. Seller overwrite of an existing object: rejected.
+- [ ] **Public read vs listing:** anonymous `GET /storage/v1/object/public/product-images/<known path>` returns the file (200); anonymous list (`POST /storage/v1/object/list/product-images`) returns nothing or is rejected.
+- [ ] Anonymous upload and anonymous delete: rejected.
+- [ ] Seller delete of an object referenced by a product or variant: rejected; delete of an unreferenced object: allowed.
+- [ ] Inactive seller upload and delete (delete an **unreferenced** object, otherwise the reference rule hides a broken role check): rejected.
+- [ ] Seller move (rename) of a referenced and of an unreferenced object: rejected; copy to another bucket or an invalid path: rejected.
+- [ ] `store-assets` re-check after the M3b migration: anonymous list, public route and `/object/authenticated/` route all return nothing or 400/404.
+- [ ] Note: for this public bucket `/object/authenticated/product-images/<known path>` also serves a known name to anonymous callers (same as the public route). That is expected, not a failure.
+- [ ] Test objects created here are deleted afterwards through the Storage API (unreferenced ones only).
+- [ ] A4 expects four migrations (`20260101000300_product_images.sql` is the fourth). The same checks pass locally (41 Storage API tests, pgTAP 04: 60 assertions, closeout 2026-12-24); **none of this has been run on Staging or Production** (M3b is Completed — Locally Verified only).
 
 ### A6. RLS, grants and function permissions (read-only SQL in SQL Editor)
 Run the same assertions as the local pgTAP structural checks. Paste the results in the log.

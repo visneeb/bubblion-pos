@@ -8,6 +8,7 @@ export type CatalogVariant = {
   price_satang: Satang
   stock: number
   is_active: boolean
+  image_path: string | null
 }
 
 export type CatalogProduct = {
@@ -16,6 +17,7 @@ export type CatalogProduct = {
   description: string | null
   is_active: boolean
   category_id: string | null
+  image_path: string | null
   category: { id: string; name: string; is_active: boolean } | null
   variants: CatalogVariant[]
 }
