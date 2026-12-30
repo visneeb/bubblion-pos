@@ -105,3 +105,11 @@ Full detail and the mutation table: `PRODUCT-IMAGES-PLAN.md` section 17. Nothing
 - **Observed behaviour, not a defect:** the Storage API collapses `//` to `/` before policy evaluation; the stored name is the valid one.
 - **Types:** `database.types.ts` is identical to generator output apart from formatting; six lines differ from HEAD, all `image_path`.
 - **Final run after the approved `db reset`:** pgTAP 256/256, Storage API 41/41, race 8/8, concurrency 13/13, Vitest 132, browser 36/36. The earlier one-assertion failure in 01 was local data (it needs a database with no seeded users). Reproduced in order on a second clean reset the same day. Residual risks listed in `PRODUCT-IMAGES-PLAN.md` 17.8 stay open.
+
+## M4 closeout (2026-12-24, local only)
+
+- **Scope:** per-user persistent cart, cash and PromptPay QR checkout, checkout state machine with idempotent retry, localStorage attempt persistence and recovery.
+- **Finding fixed: cross-seller replay.** `checkout` looked up `client_request_id` without checking the owner, so another seller who knew a key could receive that order's result. Migration `20260101000400_checkout_replay_ownership.sql` raises `VALIDATION` when the found order belongs to another seller (three lookups, no schema change). Verified by `05_checkout_replay_ownership` (10/10) and a REST check with two seller JWTs (no order data returned).
+- **Persistence safety:** a new attempt is saved to localStorage and read back before the RPC is sent; if that fails nothing is sent and the seller sees a recoverable error. Unknown outcomes freeze the cart and allow only a same-key retry.
+- **Residual risks:** same-seller replay has no payload fingerprint; PromptPay payment is verified by the seller by hand; Cloud, Staging and Production are unverified (the signup gate and staging checklist A4/A5b are still open); the local database fails 7 baseline pgTAP assertions that assume an empty database (reproduced with the old `checkout`, listed in `ARCHITECTURE.md` section 12), so the full pgTAP suite is not claimed as passing.
+- **Evidence:** `npm run check` 27 files / 288 tests; pgTAP 03, 04, 05 pass; checkout-race 6/6, catalog-race 7/7; Storage 41/41, image-race 8/8; browser matrix 360/390/820/1280 px light and dark.

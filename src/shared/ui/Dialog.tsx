@@ -12,12 +12,15 @@ export function Dialog({
   title,
   children,
   className,
+  dismissible = true,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   className?: string;
+  /** false: no X, Esc or backdrop close (e.g. a request is in flight). */
+  dismissible?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEnter(ref, open, { y: 16, scale: 0.97 });
@@ -35,7 +38,10 @@ export function Dialog({
       ref={ref}
       aria-label={title}
       onClose={() => openRef.current && onClose()}
-      onClick={(e) => e.target === e.currentTarget && ref.current?.close()}
+      onCancel={(e) => !dismissible && e.preventDefault()}
+      onClick={(e) =>
+        dismissible && e.target === e.currentTarget && ref.current?.close()
+      }
       className={cn(
         "m-auto max-h-[90dvh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border/40 bg-card p-0 text-card-foreground shadow-ambient backdrop:bg-foreground/40",
         className,
@@ -45,14 +51,16 @@ export function Dialog({
         <div className="space-y-4 p-5">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xl font-bold">{title}</h2>
-            <button
-              type="button"
-              onClick={() => ref.current?.close()}
-              aria-label="Close"
-              className="grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent"
-            >
-              <X className="size-5" aria-hidden />
-            </button>
+            {dismissible && (
+              <button
+                type="button"
+                onClick={() => ref.current?.close()}
+                aria-label="Close"
+                className="grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent"
+              >
+                <X className="size-5" aria-hidden />
+              </button>
+            )}
           </div>
           {children}
         </div>

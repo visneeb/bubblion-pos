@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AuthGate } from "@/features/auth/AuthGate";
+import { CartSessionBinder, RegisterPage } from "@/features/cart";
 import { CategoriesPage } from "@/features/categories";
 import { ProductFormPage, StockPage } from "@/features/products";
 import { AppShell } from "./AppShell";
@@ -11,9 +12,12 @@ export default function App() {
     <BrowserRouter>
       <AuthGate>
         {(profile) => (
+          <>
+          <CartSessionBinder userId={profile.id} />
           <Routes>
             <Route element={<AppShell profile={profile} />}>
               <Route index element={<SignedInHome profile={profile} />} />
+              <Route path="sell" element={<RegisterPage userId={profile.id} />} />
               <Route path="stock" element={<StockPage />} />
               <Route path="stock/new" element={<ProductFormPage />} />
               <Route path="stock/categories" element={<CategoriesPage />} />
@@ -21,6 +25,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
+          </>
         )}
       </AuthGate>
     </BrowserRouter>
