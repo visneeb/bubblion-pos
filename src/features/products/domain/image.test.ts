@@ -77,16 +77,22 @@ describe('outputExt', () => {
 describe('imagePath', () => {
   const owner = 'aaaaaaaa-0000-4000-8000-000000000001'
   const img = 'dddddddd-1111-4111-8111-111111111111'
+  const store = '33333333-3333-4333-8333-333333333333'
   it('builds paths that match the database pattern', () => {
-    expect(imagePath('product', owner, img, 'webp')).toBe(`products/${owner}/${img}.webp`)
-    expect(imagePath('variant', owner, img, 'jpg')).toBe(`variants/${owner}/${img}.jpg`)
-    expect(IMAGE_PATH_RE.test(imagePath('product', owner, img, 'webp'))).toBe(true)
+    expect(imagePath(store, 'product', owner, img, 'webp')).toBe(`${store}/products/${owner}/${img}.webp`)
+    expect(imagePath(store, 'variant', owner, img, 'jpg')).toBe(`${store}/variants/${owner}/${img}.jpg`)
+    expect(IMAGE_PATH_RE.test(imagePath(store, 'product', owner, img, 'webp'))).toBe(true)
+  })
+  it('legacy unprefixed paths still match, so existing images keep showing', () => {
+    expect(IMAGE_PATH_RE.test(`products/${owner}/${img}.webp`)).toBe(true)
+    expect(IMAGE_PATH_RE.test(`variants/${owner}/${img}.jpg`)).toBe(true)
   })
   it('the pattern rejects other shapes', () => {
     expect(IMAGE_PATH_RE.test(`products/${owner}/${img}.png`)).toBe(false)
     expect(IMAGE_PATH_RE.test(`other/${owner}/${img}.webp`)).toBe(false)
     expect(IMAGE_PATH_RE.test('https://evil.example/x.webp')).toBe(false)
     expect(IMAGE_PATH_RE.test(`products/not-a-uuid/${img}.webp`)).toBe(false)
+    expect(IMAGE_PATH_RE.test(`not-a-store/products/${owner}/${img}.webp`)).toBe(false)
   })
 })
 

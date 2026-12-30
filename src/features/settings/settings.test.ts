@@ -3,15 +3,19 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ActiveStoreProvider, type StoreRole } from "@/shared/lib/activeStore";
 
 const state = vi.hoisted(() => ({ online: true }));
 vi.mock("@/shared/hooks/useOnline", () => ({ useOnline: () => state.online }));
+vi.mock("@/shared/ui/AppHeader", () => ({ AppHeader: () => null })); // browser-only (theme toggle), pulled in via the stores feature
 vi.mock("@/shared/lib/supabase", () => ({ supabase: {} }));
 
 const { QrSettings } = await import("./QrSettings");
 const { SettingsMenuItem } = await import("./SettingsMenuItem");
 const { SettingsPage } = await import("./SettingsPage");
-const { QR_SETTING_KEY } = await import("./api/qr");
+const { qrSettingKey } = await import("./api/qr");
+const STORE = "33333333-3333-4333-8333-333333333333";
+const QR_SETTING_KEY = qrSettingKey(STORE);
 
 const profile = (role: "owner" | "seller", is_active = true) => ({
   id: "u1",
@@ -21,9 +25,11 @@ const profile = (role: "owner" | "seller", is_active = true) => ({
 });
 const PATH = "promptpay/dddddddd-1111-4111-8111-111111111111.webp";
 
+// The role that counts is the membership role in the active Store, not profile.role.
 function render(
   el: ReturnType<typeof createElement>,
   seed?: (qc: QueryClient) => void,
+  role: StoreRole = "owner",
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   seed?.(qc);
@@ -31,7 +37,11 @@ function render(
     createElement(
       MemoryRouter,
       null,
-      createElement(QueryClientProvider, { client: qc }, el),
+      createElement(
+        ActiveStoreProvider,
+        { value: { storeId: STORE, name: "Store", role, storeCount: 1, archived: false } },
+        createElement(QueryClientProvider, { client: qc }, el),
+      ),
     ),
   );
 }
@@ -48,8 +58,28 @@ describe("owner / seller visibility", () => {
       render(createElement(SettingsMenuItem, { profile: profile("owner") })),
     ).toContain('href="/settings"');
     expect(
-      render(createElement(SettingsMenuItem, { profile: profile("seller") })),
+      render(
+        createElement(SettingsMenuItem, { profile: profile("seller") }),
+        undefined,
+        "seller",
+      ),
     ).toBe("");
+    // a legacy global owner who is only a seller in THIS Store gets no Settings entry
+    expect(
+      render(
+        createElement(SettingsMenuItem, { profile: profile("owner") }),
+        undefined,
+        "seller",
+      ),
+    ).toBe("");
+    // and a global seller who owns this Store does
+    expect(
+      render(
+        createElement(SettingsMenuItem, { profile: profile("seller") }),
+        undefined,
+        "owner",
+      ),
+    ).toContain('href="/settings"');
     expect(
       render(
         createElement(SettingsMenuItem, { profile: profile("owner", false) }),
@@ -64,6 +94,8 @@ describe("owner / seller visibility", () => {
     expect(owner).toContain("Settings");
     const seller = render(
       createElement(SettingsPage, { profile: profile("seller") }),
+      undefined,
+      "seller",
     );
     expect(seller).not.toContain("PromptPay QR");
     expect(seller).not.toContain("Upload QR");

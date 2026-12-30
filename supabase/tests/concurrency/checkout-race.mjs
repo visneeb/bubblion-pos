@@ -1,22 +1,22 @@
 // Concurrency tests for checkout(): real, independent PostgreSQL connections (pgTAP is single-session).
-// Run against the LOCAL stack only:  npm run db:test:concurrency
+// Needs migration 604 (Store-scoped checkout). Runs only against a DISPOSABLE local database you name
+// explicitly:  DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/m6c3_race node supabase/tests/concurrency/checkout-race.mjs
+// It creates its own Store and members (never Comic Square) and removes only its own rows.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import {
+  begin,
+  cleanupRun,
+  createMember,
+  createStore,
+  openDisposableDb,
+} from "../lib/db-fixture.mjs";
 
-const URL =
-  process.env.DB_URL ??
-  "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-if (!/@(127\.0\.0\.1|localhost):/.test(URL))
-  throw new Error("Refusing to run against a non-local database");
-
-const connect = async () => {
-  const c = new pg.Client({ connectionString: URL });
-  await c.connect();
-  return c;
-};
+const { connect, admin: adminConn, dbName } = await openDisposableDb();
+console.log(`target: disposable database ${dbName}`);
 const run = randomUUID().slice(0, 8);
-const sellers = Array.from({ length: 10 }, () => randomUUID());
+let storeId;
+const sellers = [];
 const productId = randomUUID();
 const variantIds = [];
 
@@ -24,22 +24,16 @@ const cart = (...lines) =>
   JSON.stringify(
     lines.map(([variant_id, quantity]) => ({ variant_id, quantity })),
   );
+const REGISTER = "select public.begin_checkout_attempt($1::uuid, $2::uuid)"; // 609: register the key first (same transaction)
 const CHECKOUT =
-  "select public.checkout($1::uuid, $2::jsonb, 'promptpay_qr', null, $3::bigint) as r";
-
-async function begin(client, uid) {
-  await client.query("begin");
-  await client.query("set local role authenticated");
-  await client.query("select set_config('request.jwt.claims', $1, true)", [
-    JSON.stringify({ sub: uid, role: "authenticated" }),
-  ]);
-}
+  "select public.checkout($1::uuid, $2::uuid, $3::jsonb, 'promptpay_qr', null, $4::bigint) as r";
 
 /** One checkout in its own transaction. Resolves {ok, replayed} or {ok:false, code}. */
 async function checkout(client, uid, items, price, requestId = randomUUID()) {
   await begin(client, uid);
   try {
-    const { rows } = await client.query(CHECKOUT, [requestId, items, price]);
+    await client.query(REGISTER, [storeId, requestId]);
+    const { rows } = await client.query(CHECKOUT, [storeId, requestId, items, price]);
     await client.query("commit");
     return { ok: true, replayed: rows[0].r.replayed };
   } catch (e) {
@@ -53,8 +47,8 @@ let seq = 0;
 async function newVariant(stock, price = 100) {
   const id = randomUUID();
   await admin.query(
-    "insert into public.product_variants (id, product_id, name, sku, price_satang, stock) values ($1,$2,$3,$4,$5,$6)",
-    [id, productId, "v", `RACE-${run}-${seq++}`, price, stock],
+    "insert into public.product_variants (id, store_id, product_id, name, sku, price_satang, stock) values ($1,$2,$3,$4,$5,$6,$7)",
+    [id, storeId, productId, "v", `RACE-${run}-${seq++}`, price, stock],
   );
   variantIds.push(id);
   return id;
@@ -86,14 +80,13 @@ async function test(name, fn) {
 }
 
 try {
-  admin = await connect();
-  for (const id of sellers)
-    await admin.query("insert into auth.users (id, email) values ($1, $2)", [
-      id,
-      `race-${run}-${id}@t.test`,
-    ]);
-  await admin.query("insert into public.products (id, name) values ($1, $2)", [
+  admin = adminConn;
+  storeId = await createStore(admin, `race-${run}`);
+  for (let i = 0; i < 10; i++)
+    sellers.push(await createMember(admin, { storeId, tag: `race-${run}` }));
+  await admin.query("insert into public.products (id, store_id, name) values ($1, $2, $3)", [
     productId,
+    storeId,
     `race-${run}`,
   ]);
   const conns = await Promise.all(sellers.map(() => connect()));
@@ -129,7 +122,9 @@ try {
   await test("deterministic: B blocks on the row lock until A commits, then sees stock 0", async () => {
     const v = await newVariant(1);
     await begin(conns[0], sellers[0]);
-    const a = await conns[0].query(CHECKOUT, [randomUUID(), cart([v, 1]), 100]); // A holds the row lock, uncommitted
+    const aKey = randomUUID();
+    await conns[0].query(REGISTER, [storeId, aKey]);
+    const a = await conns[0].query(CHECKOUT, [storeId, aKey, cart([v, 1]), 100]); // A holds the row lock, uncommitted
     assert.equal(a.rows[0].r.replayed, false);
 
     let bSettled = false;
@@ -245,27 +240,8 @@ try {
   await Promise.all(conns.map((c) => c.end()));
 } finally {
   if (admin) {
-    // cleanup of this run's rows only (FKs are ON DELETE RESTRICT, so order matters)
-    await admin.query(
-      "delete from public.stock_movements where variant_id = any($1)",
-      [variantIds],
-    );
-    await admin.query(
-      "delete from public.order_items where variant_id = any($1)",
-      [variantIds],
-    );
-    await admin.query("delete from public.orders where seller_id = any($1)", [
-      sellers,
-    ]);
-    await admin.query(
-      "delete from public.product_variants where product_id = $1",
-      [productId],
-    );
-    await admin.query("delete from public.products where id = $1", [productId]);
-    await admin.query("delete from public.profiles where id = any($1)", [
-      sellers,
-    ]);
-    await admin.query("delete from auth.users where id = any($1)", [sellers]);
+    // cleanup of this run's Store and users only
+    if (storeId) await cleanupRun(admin, { storeIds: [storeId], userIds: sellers });
     await admin.end();
   }
 }

@@ -31,6 +31,7 @@ const bad: Preview = {
 };
 const attempt = makeAttempt(
   {
+    storeId: "33333333-3333-4333-8333-333333333333",
     items: [{ variant_id: V1, quantity: 2 }],
     method: "cash",
     cashReceived: 20000,
@@ -166,7 +167,9 @@ describe("CheckoutView: cash", () => {
     expect(html).toContain(attempt.key);
     expect(html).toContain("Check again");
     expect(html).not.toContain("Cash received (THB)");
-    expect(html).not.toMatch(/cancel|abandon|discard/i);
+    expect(html).not.toMatch(/cancel|abandon/i);
+    // the only way out without a server answer is the guarded discard (read-back first, explicit confirmation)
+    expect(html).toContain("Discard this sale");
   });
   it("unconfirmed offline: Check again disabled", () => {
     expect(
@@ -289,6 +292,7 @@ describe("CheckoutView: PromptPay", () => {
   });
   it("unconfirmed PromptPay: says PromptPay, no cash row", () => {
     const qrAttempt = makeAttempt({
+      storeId: "33333333-3333-4333-8333-333333333333",
       items: [{ variant_id: V1, quantity: 2 }],
       method: "promptpay_qr",
       cashReceived: 5,

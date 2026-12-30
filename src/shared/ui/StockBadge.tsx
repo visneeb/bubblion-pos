@@ -10,20 +10,25 @@ const STYLE: Record<StockLevel, string> = {
 
 export function StockBadge({
   stock,
+  level = stockLevel(stock),
+  label = stockLabel(stock),
   className,
 }: {
   stock: number;
+  /** Override when the badge speaks for several variants, not one stock number. */
+  level?: StockLevel;
+  label?: string;
   className?: string;
 }) {
   return (
     <span
       className={cn(
         "tabular inline-flex items-center rounded-full px-3 py-1 text-xs font-medium",
-        STYLE[stockLevel(stock)],
+        STYLE[level],
         className,
       )}
     >
-      {stockLabel(stock)}
+      {label}
     </span>
   );
 }

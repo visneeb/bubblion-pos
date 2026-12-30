@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatBaht, satangToBahtInput } from "@/shared/lib/money";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/Button";
@@ -87,15 +88,31 @@ function Total({ label, amount }: { label: string; amount: number }) {
   );
 }
 
+const DISCARD_MESSAGES = {
+  exists:
+    "This sale exists on the server. Use Check again to load it; it cannot be discarded.",
+  uncertain:
+    "The server could not confirm whether this sale exists (for example your access to this store ended), so it was kept. Ask an owner to look up the reference, or restore your access and Check again.",
+  unregistered:
+    "The server has no record of this sale being started, so it could not be discarded and was kept on this device. Check again would send it as a new sale, so only do that if the customer is paying. Otherwise ask an owner for help.",
+  busy:
+    "The original request is still being processed. Wait a few seconds and try Discard again, or use Check again.",
+} as const;
+
 function Unconfirmed({
   attempt,
   online,
   onRetry,
+  onDiscard,
 }: {
   attempt: Attempt;
   online: boolean;
   onRetry: () => void;
+  onDiscard: () => Promise<"discarded" | keyof typeof DISCARD_MESSAGES>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const items = attempt.items.reduce((n, i) => n + i.quantity, 0);
   return (
     <div className="space-y-4">
@@ -142,6 +159,55 @@ function Unconfirmed({
       <Button onClick={onRetry} disabled={!online} className="w-full">
         Check again
       </Button>
+      {note && (
+        <p role="status" className="text-sm font-medium text-warning-container-foreground">
+          {note}
+        </p>
+      )}
+      {!confirming ? (
+        <Button
+          variant="secondary"
+          onClick={() => setConfirming(true)}
+          disabled={!online}
+          className="w-full"
+        >
+          Discard this sale…
+        </Button>
+      ) : (
+        <div className="space-y-2 rounded-md border border-border/60 p-3 text-sm">
+          <p>
+            Only discard if the customer did not pay. The server closes this
+            sale for good: it can never be charged afterwards. If it already
+            went through, or we cannot tell, it is kept. The cart is kept.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void onDiscard()
+                  .then((r) => setNote(r === "discarded" ? null : DISCARD_MESSAGES[r]))
+                  .finally(() => {
+                    setBusy(false);
+                    setConfirming(false);
+                  });
+              }}
+              className="flex-1"
+            >
+              Yes, discard
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+              className="flex-1"
+            >
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -241,6 +307,7 @@ export function CheckoutView({
   onCash,
   onConfirm,
   onRetry,
+  onDiscard,
   onReload,
   onBackToCart,
   onNewSale,
@@ -261,6 +328,7 @@ export function CheckoutView({
   onCash: (v: string) => void;
   onConfirm: () => void;
   onRetry: () => void;
+  onDiscard: () => Promise<"discarded" | keyof typeof DISCARD_MESSAGES>;
   onReload: () => void;
   onBackToCart: () => void;
   onNewSale: () => void;
@@ -279,7 +347,12 @@ export function CheckoutView({
     return <Done receipt={phase.receipt} onNewSale={onNewSale} />;
   if (phase.name === "unconfirmed")
     return (
-      <Unconfirmed attempt={phase.attempt} online={online} onRetry={onRetry} />
+      <Unconfirmed
+        attempt={phase.attempt}
+        online={online}
+        onRetry={onRetry}
+        onDiscard={onDiscard}
+      />
     );
 
   const submitting = phase.name === "submitting";

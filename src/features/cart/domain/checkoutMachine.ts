@@ -12,8 +12,8 @@ import {
 //   reviewing ─START_QR─▶ awaiting_qr ─SUBMIT─▶ submitting ─RESOLVED─▶ completed ─NEW_SALE─▶ reviewing
 //        └────────────────────SUBMIT────────────▲   │ ├─REJECTED─▶ failed ─SUBMIT (new attempt)─▶ …
 //                                                    │ └─UNKNOWN──▶ unconfirmed ─RETRY─▶ submitting
-//   `unconfirmed` has no other exit: no abandon, no edit, no new sale. Only the server's answer to the
-//   same attempt (same key, same payload) resolves it.
+//   `unconfirmed` exits only by the server's answer to the same attempt (same key, same payload) or by DISCARD, which the
+//   store dispatches ONLY after a server read-back by that key found no order (see checkoutStore.discard). No edit, no new sale.
 
 export type Phase =
   | { name: "reviewing" }
@@ -31,6 +31,7 @@ export type Event =
   | { type: "RESOLVED"; receipt: Receipt }
   | { type: "REJECTED"; code: CheckoutErrorCode }
   | { type: "UNKNOWN" }
+  | { type: "DISCARD" }
   | { type: "CART_CHANGED" }
   | { type: "NEW_SALE" };
 
@@ -41,6 +42,12 @@ export const initialPhase = (saved: Attempt | null): Phase =>
 /** While a request exists whose outcome is not settled, the cart must not change. */
 export const cartFrozen = (p: Phase) =>
   p.name === "submitting" || p.name === "unconfirmed";
+
+/** Switching Store is refused while a sale is being sent, unconfirmed, or waiting for the customer's QR payment. */
+export const storeSwitchBlocked = (p: Phase) =>
+  p.name === "submitting" ||
+  p.name === "unconfirmed" ||
+  p.name === "awaiting_qr";
 
 const CAN_START = new Set<Phase["name"]>([
   "reviewing",
@@ -80,6 +87,8 @@ export function transition(p: Phase, e: Event): Phase {
         : p;
     case "CART_CHANGED":
       return CAN_START.has(p.name) ? { name: "reviewing" } : p;
+    case "DISCARD":
+      return p.name === "unconfirmed" ? { name: "reviewing" } : p;
     case "NEW_SALE":
       return p.name === "completed" ? { name: "reviewing" } : p;
     default:

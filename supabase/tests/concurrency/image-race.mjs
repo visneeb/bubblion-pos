@@ -1,11 +1,17 @@
 // Concurrent image replacement (M3b), against the LOCAL stack only. Real sellers, real Storage API and PostgREST.
 // Mirrors the app's sequence (upload new, compare-and-set image_path, delete the loser's or the old file).
 //   node supabase/tests/concurrency/image-race.mjs        (also run by `npm run db:test:storage`)
+//
+// Needs migration 604 applied to the stack's database: new objects live under `<store-id>/products/<product-id>/`
+// and both sellers need an active membership. It creates its own Store, users, product and objects, and removes
+// only those. UNLIKE the other concurrency scripts it cannot use a throwaway database: Auth and Storage belong to
+// the one local stack, so it writes to whatever database that stack serves. Run it only when that is acceptable.
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { assertLocalUrl } from "../lib/local-guard.mjs";
 
 const env = Object.fromEntries(
   execSync("npx --no-install supabase status -o env", {
@@ -17,8 +23,7 @@ const env = Object.fromEntries(
     .filter(Boolean)
     .map((m) => [m[1], m[2]]),
 );
-if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(env.API_URL ?? ""))
-  throw new Error("Refusing to run against a non-local stack");
+assertLocalUrl(env.API_URL, "API URL");
 
 const run = randomUUID().slice(0, 8);
 const BUCKET = "product-images";
@@ -33,6 +38,7 @@ const exists = async (name) =>
     .status === 200;
 const userIds = [];
 const productIds = [];
+let storeId = null;
 
 async function seller(tag) {
   const email = `race-${tag}-${run}@example.test`;
@@ -43,6 +49,10 @@ async function seller(tag) {
   });
   assert.ifError(error);
   userIds.push(data.user.id);
+  await db.query(
+    "insert into public.store_members (store_id, user_id, role) values ($1, $2, 'seller')",
+    [storeId, data.user.id],
+  );
   const c = createClient(env.API_URL, env.ANON_KEY, {
     auth: { persistSession: false },
   });
@@ -55,7 +65,7 @@ async function seller(tag) {
 
 // one seller's replace: returns { won, path }
 async function replace(client, productId, expected) {
-  const path = `products/${productId}/${randomUUID()}.webp`;
+  const path = `${storeId}/products/${productId}/${randomUUID()}.webp`;
   const up = await client.storage
     .from(BUCKET)
     .upload(path, blob(), { contentType: "image/webp" });
@@ -63,7 +73,8 @@ async function replace(client, productId, expected) {
   const q = client
     .from("products")
     .update({ image_path: path })
-    .eq("id", productId);
+    .eq("id", productId)
+    .eq("store_id", storeId);
   const { data, error } = await (
     expected === null ? q.is("image_path", null) : q.eq("image_path", expected)
   ).select("id");
@@ -79,12 +90,14 @@ async function replace(client, productId, expected) {
 let failures = 0;
 try {
   await db.connect();
+  storeId = randomUUID();
+  await db.query("insert into public.stores (id, name) values ($1, $2)", [storeId, `race-${run}`]);
   const a = await seller("a");
   const b = await seller("b");
   for (let round = 1; round <= ROUNDS; round++) {
     const p = await db.query(
-      "insert into public.products (name) values ($1) returning id",
-      [`race-${run}-${round}`],
+      "insert into public.products (store_id, name) values ($1, $2) returning id",
+      [storeId, `race-${run}-${round}`],
     );
     const productId = p.rows[0].id;
     productIds.push(productId);
@@ -132,16 +145,21 @@ try {
         "update public.products set image_path = null where id = $1",
         [id],
       );
-      const l = await admin.storage.from(BUCKET).list(`products/${id}`);
+      const l = await admin.storage.from(BUCKET).list(`${storeId}/products/${id}`);
       await admin.storage
         .from(BUCKET)
-        .remove((l.data ?? []).map((o) => `products/${id}/${o.name}`));
+        .remove((l.data ?? []).map((o) => `${storeId}/products/${id}/${o.name}`));
       await db.query("delete from public.products where id = $1", [id]);
     }
     for (const id of userIds) {
+      // 610: disposable-DB cleanup skips the keep_last_owner guard for this delete only
+      await db.query("set session_replication_role = replica");
+      await db.query("delete from public.store_members where user_id = $1", [id]);
+      await db.query("set session_replication_role = origin");
       await db.query("delete from public.profiles where id = $1", [id]);
       await admin.auth.admin.deleteUser(id);
     }
+    if (storeId) await db.query("delete from public.stores where id = $1", [storeId]);
   } catch (e) {
     console.log(`cleanup warning: ${e.message}`);
   }

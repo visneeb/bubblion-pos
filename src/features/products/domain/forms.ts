@@ -65,9 +65,10 @@ export function duplicateSkuIndexes(skus: readonly string[]): Set<number> {
 export type NewVariant = z.output<typeof newVariantSchema>
 export type NewProduct = z.output<typeof productFieldsSchema>
 
-/** Argument object for the create_product RPC. */
-export function buildCreateProductArgs(product: NewProduct, variants: readonly NewVariant[]) {
+/** Argument object for the create_product RPC (the Store is explicit; the database re-checks membership). */
+export function buildCreateProductArgs(storeId: string, product: NewProduct, variants: readonly NewVariant[]) {
   return {
+    p_store_id: storeId,
     p_product: {
       name: product.name,
       ...(product.description ? { description: product.description } : {}),

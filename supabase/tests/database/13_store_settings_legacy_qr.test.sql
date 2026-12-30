@@ -1,0 +1,95 @@
+begin;
+select plan(46);
+-- M6C-9: since 609 a key must be registered before checkout. t_checkout = register (idempotent) then the REAL checkout; test-only, rolled back with the file.
+create function public.t_checkout(p_store uuid, p_key uuid, p_items jsonb, p_method text, p_cash bigint, p_total bigint) returns jsonb
+language plpgsql as $f$ begin perform public.begin_checkout_attempt(p_store, p_key); return public.checkout(p_store, p_key, p_items, p_method, p_cash, p_total); end $f$;
+grant execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) to authenticated;
+revoke execute on function public.t_checkout(uuid, uuid, jsonb, text, bigint, bigint) from public, anon, service_role;
+-- M6C-5 step 606: init_store_settings (Owner-only, idempotent) and the legacy QR read isolation. Database authorization tests (RLS / RPC / Storage policies), single session.
+create function public.t_affected(q text) returns int language plpgsql as $f$ declare n int; begin execute q; get diagnostics n = row_count; return n; end $f$;
+select set_config('storage.allow_delete_query', 'true', true);
+insert into auth.users (id, email) values ('a3000000-0000-4000-8000-000000000001','o1-13@t.test'),('a3000000-0000-4000-8000-000000000002','s1-13@t.test'),('a3000000-0000-4000-8000-000000000003','o2-13@t.test'),('a3000000-0000-4000-8000-000000000004','out-13@t.test'),('a3000000-0000-4000-8000-000000000005','i1-13@t.test'),('a3000000-0000-4000-8000-000000000006','cso-13@t.test'),('a3000000-0000-4000-8000-000000000007','css-13@t.test'),('a3000000-0000-4000-8000-000000000008','csi-13@t.test');
+insert into public.stores (id, name) values ('c3000000-0000-4000-8000-000000000001','New Store 1'),('c3000000-0000-4000-8000-000000000002','New Store 2');
+insert into public.store_members (store_id, user_id, role, is_active) values
+  ('c3000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000001','owner',true),('c3000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000002','seller',true),('c3000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000005','owner',false),
+  ('c3000000-0000-4000-8000-000000000002','a3000000-0000-4000-8000-000000000003','owner',true),
+  ('2529147c-41d1-47e6-a5f9-2f9468254d81','a3000000-0000-4000-8000-000000000006','owner',true),('2529147c-41d1-47e6-a5f9-2f9468254d81','a3000000-0000-4000-8000-000000000007','seller',true),('2529147c-41d1-47e6-a5f9-2f9468254d81','a3000000-0000-4000-8000-000000000008','seller',false);
+-- Comic Square's settings row exists from migration 600 and points at the legacy QR (set here so the test does not depend on local data)
+insert into public.settings (store_id) values ('2529147c-41d1-47e6-a5f9-2f9468254d81') on conflict do nothing;
+update public.settings set promptpay_qr_url = 'promptpay/test-qr.png' where store_id = '2529147c-41d1-47e6-a5f9-2f9468254d81';
+insert into storage.objects (bucket_id, name) values ('store-assets','promptpay/test-qr.png'),('store-assets','c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000001.webp'),('store-assets','c3000000-0000-4000-8000-000000000002/promptpay/d3000000-0000-4000-8000-000000000001.webp') on conflict do nothing;
+
+select is((select count(*)::int from public.settings where store_id in ('c3000000-0000-4000-8000-000000000001','c3000000-0000-4000-8000-000000000002')), 0, 'a new Store has no settings row');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
+select is((public.init_store_settings('c3000000-0000-4000-8000-000000000001') ->> 'created')::boolean, true, 'the Owner of the Store creates its settings row');
+select is((select count(*)::int from public.settings where store_id = 'c3000000-0000-4000-8000-000000000001'), 1, 'exactly one row exists');
+select is((select promptpay_qr_url from public.settings where store_id = 'c3000000-0000-4000-8000-000000000001'), null, 'no default QR path is written');
+select is((public.init_store_settings('c3000000-0000-4000-8000-000000000001') ->> 'created')::boolean, false, 'repeating it is safe (created=false)');
+select is((select count(*)::int from public.settings where store_id = 'c3000000-0000-4000-8000-000000000001'), 1, 'still exactly one row after the repeat');
+reset role;
+update public.settings set promptpay_qr_url = 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000001.webp' where store_id = 'c3000000-0000-4000-8000-000000000001'; select pass('setup: Store 1 now has a QR path');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
+select is((public.init_store_settings('c3000000-0000-4000-8000-000000000001') ->> 'created')::boolean, false, 'initialising again with a QR set reports created=false');
+reset role;
+select is((select promptpay_qr_url from public.settings where store_id = 'c3000000-0000-4000-8000-000000000001'), 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000001.webp', 'an existing settings row is not overwritten');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000006","role":"authenticated"}', true); set local role authenticated;
+select is((public.init_store_settings('2529147c-41d1-47e6-a5f9-2f9468254d81') ->> 'created')::boolean, false, 'Comic Square (row exists) is a no-op');
+reset role;
+select is((select promptpay_qr_url from public.settings where store_id = '2529147c-41d1-47e6-a5f9-2f9468254d81'), 'promptpay/test-qr.png', 'the Comic Square legacy QR path is unchanged');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
+select throws_ok($$select public.init_store_settings('c3000000-0000-4000-8000-000000000001')$$, 'P0001', 'FORBIDDEN', 'a Seller cannot initialise settings');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000004","role":"authenticated"}', true); set local role authenticated;
+select throws_ok($$select public.init_store_settings('c3000000-0000-4000-8000-000000000001')$$, 'P0001', 'FORBIDDEN', 'a non-member cannot initialise settings');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
+select throws_ok($$select public.init_store_settings('c3000000-0000-4000-8000-000000000002')$$, 'P0001', 'FORBIDDEN', 'cross-Store: the Owner of Store 1 cannot initialise Store 2');
+select throws_ok($$select public.init_store_settings('99999999-9999-4999-8999-999999999999')$$, 'P0001', 'FORBIDDEN', 'an unknown Store is refused the same way');
+select throws_ok($$select public.init_store_settings(null)$$, 'P0001', 'FORBIDDEN', 'NULL is refused');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000005","role":"authenticated"}', true); set local role authenticated;
+select throws_ok($$select public.init_store_settings('c3000000-0000-4000-8000-000000000001')$$, 'P0001', 'FORBIDDEN', 'an inactive Owner membership is refused');
+reset role;
+select is((select count(*)::int from public.settings where store_id = 'c3000000-0000-4000-8000-000000000002'), 0, 'the refused calls created nothing for Store 2');
+select is(has_function_privilege('anon', 'public.init_store_settings(uuid)', 'execute') or has_function_privilege('service_role', 'public.init_store_settings(uuid)', 'execute'), false, 'ACL: anon and service_role cannot execute it');
+select is(has_function_privilege('authenticated', 'public.init_store_settings(uuid)', 'execute'), true, 'ACL: authenticated can execute it');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
+select is((public.init_store_settings('c3000000-0000-4000-8000-000000000002') ->> 'created')::boolean, true, 'Store 2 Owner initialises its own row');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000007","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'a Comic Square Seller reads the legacy QR');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000006","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'a Comic Square Owner reads the legacy QR');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000004","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets'), 0, 'a non-member reads no QR object at all');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000008","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets'), 0, 'an inactive Comic Square member reads nothing');
+reset role;
+update public.profiles set is_active = false where id = 'a3000000-0000-4000-8000-000000000007'; select pass('setup: Comic Square seller profile deactivated');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000007","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets'), 0, 'an inactive profile reads nothing even with an active membership');
+reset role;
+update public.profiles set is_active = true where id = 'a3000000-0000-4000-8000-000000000007'; select pass('setup: profile reactivated');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000003","role":"authenticated"}', true); set local role authenticated;
+update public.settings set promptpay_qr_url = 'promptpay/test-qr.png' where store_id = 'c3000000-0000-4000-8000-000000000002'; select pass('Store 2 Owner may point their own row at the legacy value (the CHECK allows it)');
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 0, 'but Store 2 cannot read the legacy QR by referencing the same path');
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets'), 1, 'Store 2 still reads its own Store-prefixed object only');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000001.webp'), 1, 'a Store 1 Seller reads the Store 1 QR object');
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'c3000000-0000-4000-8000-000000000002/promptpay/d3000000-0000-4000-8000-000000000001.webp'), 0, 'and not the Store 2 object');
+select throws_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000002.webp')$$, '42501', null, 'a Seller cannot write a QR object');
+select is(public.t_affected($q$delete from storage.objects where bucket_id = 'store-assets' and name = 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000001.webp'$q$), 0, 'a Seller cannot delete a QR object');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000001","role":"authenticated"}', true); set local role authenticated;
+select lives_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'c3000000-0000-4000-8000-000000000001/promptpay/d3000000-0000-4000-8000-000000000003.webp')$$, 'the Owner of Store 1 writes under its own prefix');
+select throws_ok($$insert into storage.objects (bucket_id, name) values ('store-assets', 'c3000000-0000-4000-8000-000000000002/promptpay/d3000000-0000-4000-8000-000000000003.webp')$$, '42501', null, 'but not under Store 2');
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'c3000000-0000-4000-8000-000000000002/promptpay/d3000000-0000-4000-8000-000000000001.webp'), 0, 'Store 1 Owner cannot read Store 2 QR objects');
+select is(public.t_affected($q$delete from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'$q$), 0, 'no Owner of another Store can delete the legacy QR');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000006","role":"authenticated"}', true); set local role authenticated;
+select is(public.t_affected($q$delete from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'$q$), 0, 'not even the Comic Square Owner can delete the referenced legacy QR');
+reset role;
+select is((select count(*)::int from storage.objects where bucket_id = 'store-assets' and name = 'promptpay/test-qr.png'), 1, 'the legacy QR object is still there');
+update public.store_members set is_active = false where store_id = 'c3000000-0000-4000-8000-000000000001' and user_id = 'a3000000-0000-4000-8000-000000000002'; select pass('setup: Store 1 Seller membership revoked');
+reset role; select set_config('request.jwt.claims', '{"sub":"a3000000-0000-4000-8000-000000000002","role":"authenticated"}', true); set local role authenticated;
+select throws_ok($$select public.t_checkout('c3000000-0000-4000-8000-000000000001', gen_random_uuid(), '[{"variant_id":"00000000-0000-4000-8000-000000000000","quantity":1}]'::jsonb, 'cash', 100, 100)$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot start a checkout');
+select throws_ok($$select public.adjust_stock('c3000000-0000-4000-8000-000000000001', gen_random_uuid(), 'add', 1, 'x')$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot adjust stock');
+select throws_ok($$select public.preview_checkout('c3000000-0000-4000-8000-000000000001', '[]'::jsonb)$$, 'P0001', 'FORBIDDEN', 'a revoked member cannot preview');
+select is((select count(*)::int from public.my_stores() where store_id = 'c3000000-0000-4000-8000-000000000001'), 0, 'my_stores() no longer lists the revoked Store');
+reset role;
+select * from finish();
+rollback;

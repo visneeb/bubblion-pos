@@ -36,12 +36,13 @@ describe('duplicateSkuIndexes', () => {
 describe('buildCreateProductArgs', () => {
   const variants = [{ name: 'Default', sku: 'CS-1', price: 18000, stock: 20 }]
   it('omits empty optional fields and uses satang', () => {
-    expect(buildCreateProductArgs({ name: 'Pin', description: '', categoryId: '' }, variants)).toEqual({
+    expect(buildCreateProductArgs('s1', { name: 'Pin', description: '', categoryId: '' }, variants)).toEqual({
+      p_store_id: 's1',
       p_product: { name: 'Pin' },
       p_variants: [{ name: 'Default', sku: 'CS-1', price_satang: 18000, stock: 20 }],
     })
   })
   it('passes description and category when set', () => {
-    expect(buildCreateProductArgs({ name: 'Pin', description: 'd', categoryId: 'c1' }, variants).p_product).toEqual({ name: 'Pin', description: 'd', category_id: 'c1' })
+    expect(buildCreateProductArgs('s1', { name: 'Pin', description: 'd', categoryId: 'c1' }, variants).p_product).toEqual({ name: 'Pin', description: 'd', category_id: 'c1' })
   })
 })

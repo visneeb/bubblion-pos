@@ -1,7 +1,12 @@
 // LOCAL DEVELOPMENT ONLY. Creates (or finds) the dedicated test Owner m5-owner@example.com on the LOCAL Supabase
-// stack and promotes exactly that one profile from seller to owner. Never run this against Cloud or Production.
+// stack, promotes exactly that one profile from seller to owner (legacy column, kept until M6F) and makes it an
+// active OWNER MEMBER of one existing Store: since migration 604 the membership, not profiles.role, is what grants
+// ownership. Never run this against Cloud or Production.
 //
 //   M5_OWNER_PASSWORD=<local-only password> node supabase/tests/provision-local-owner.mjs   (password needed only to create)
+//   ... --store <store-uuid>   the Store to join (default: Comic Square, 2529147c-41d1-47e6-a5f9-2f9468254d81, from
+//                              migration 20260101000600). The Store must already exist; it is never created here.
+//                              An existing membership with another role or an inactive flag aborts: nothing is repaired.
 //   node supabase/tests/provision-local-owner.mjs --deactivate     (safe removal: is_active = false)
 //   node supabase/tests/provision-local-owner.mjs --hard-delete    (only when nothing references the account)
 //
@@ -20,10 +25,21 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-const modes = process.argv.slice(2);
+// Comic Square: the fixed id created by migration 20260101000600 (M6A decision).
+const COMIC_SQUARE_ID = "2529147c-41d1-47e6-a5f9-2f9468254d81";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const args = process.argv.slice(2);
+let storeId = COMIC_SQUARE_ID;
+const modes = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--store") {
+    storeId = args[++i] ?? "";
+    if (!UUID_RE.test(storeId)) fail("--store needs a store uuid");
+  } else modes.push(args[i]);
+}
 const known = new Set(["--deactivate", "--hard-delete"]);
 if (modes.some((m) => !known.has(m)) || modes.length > 1)
-  fail("usage: [--deactivate | --hard-delete]");
+  fail("usage: [--store <uuid>] [--deactivate | --hard-delete]");
 const mode = modes[0] ?? "provision";
 
 // Local credentials come from the CLI. An API_URL / DB_URL in the environment overrides them (used only to prove the
@@ -71,6 +87,30 @@ async function findAccount() {
   return { id, ...profiles[0] };
 }
 
+/** The Owner membership: created when absent, left alone when already exactly owner + active, otherwise abort. */
+async function ensureOwnerMembership(userId) {
+  const store = (await db.query("select id, name, is_active from public.stores where id = $1", [storeId])).rows;
+  if (store.length !== 1) fail(`store ${storeId} does not exist (this script never creates a store)`);
+  if (!store[0].is_active) fail(`store ${storeId} is not active`);
+  const cur = (
+    await db.query("select role, is_active from public.store_members where store_id = $1 and user_id = $2", [storeId, userId])
+  ).rows;
+  if (cur.length === 0) {
+    const r = await db.query(
+      "insert into public.store_members (store_id, user_id, role, is_active) values ($1, $2, 'owner', true) on conflict (store_id, user_id) do nothing returning user_id",
+      [storeId, userId],
+    );
+    if (r.rowCount === 1) return console.log(`added as owner of "${store[0].name}"`);
+    // lost a race with another run: re-read below
+  }
+  const now = (
+    await db.query("select role, is_active from public.store_members where store_id = $1 and user_id = $2", [storeId, userId])
+  ).rows[0];
+  if (!now || now.role !== "owner" || !now.is_active)
+    fail(`existing membership is role=${now?.role} is_active=${now?.is_active}, not owner/active; not repairing it`);
+  console.log(`already an active owner of "${store[0].name}": nothing to change`);
+}
+
 const report = (a) => console.log(`${EMAIL}  id=${a.id}  role=${a.role}  is_active=${a.is_active}`);
 
 try {
@@ -105,6 +145,7 @@ try {
     } else {
       fail(`unexpected state (role=${acct.role}, is_active=${acct.is_active}); not repairing it`);
     }
+    await ensureOwnerMembership(acct.id);
     const final = await findAccount();
     if (final?.role !== "owner" || !final.is_active) fail("verification failed after provisioning");
     report(final);
@@ -139,7 +180,8 @@ try {
       const n = (await db.query(`select count(*)::int as n from ${f.tbl} where "${f.col}" = $1`, [acct.id])).rows[0].n;
       if (n > 0) refs.push(`${f.tbl}.${f.col}=${n}`);
     }
-    if (refs.length > 0) fail(`refusing to hard-delete: still referenced by ${refs.join(", ")}. Use --deactivate.`);
+    if (refs.length > 0)
+      fail(`refusing to hard-delete: still referenced by ${refs.join(", ")} (a Store membership counts). Use --deactivate.`);
     await db.query("delete from public.profiles where id = $1", [acct.id]);
     const { error } = await admin.auth.admin.deleteUser(acct.id);
     if (error) fail(`profile removed but the Auth user could not be deleted: ${error.code ?? "error"}`);

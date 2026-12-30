@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { CATALOG_KEY } from "@/shared/lib/catalogKeys";
+import { useActiveStore } from "@/shared/lib/activeStore";
+import { catalogKey } from "@/shared/lib/catalogKeys";
 import { PRODUCT_IMAGES_BUCKET } from "@/shared/lib/productImage";
 import { supabase } from "@/shared/lib/supabase";
 import type { ImageKind } from "../domain/image";
@@ -15,7 +16,11 @@ import type { PreparedImage } from "../domain/imageProcessing";
 const bucket = () => supabase.storage.from(PRODUCT_IMAGES_BUCKET);
 
 /** Supabase-backed I/O for one product or variant row. */
-export function imageDeps(kind: ImageKind, id: string): ImageDeps {
+export function imageDeps(
+  storeId: string,
+  kind: ImageKind,
+  id: string,
+): ImageDeps {
   return {
     async upload(path, blob) {
       const { error } = await bucket().upload(path, blob, {
@@ -29,8 +34,8 @@ export function imageDeps(kind: ImageKind, id: string): ImageDeps {
       // Compare-and-set on the current value, so a concurrent change by another seller is detected, not overwritten.
       const rows =
         kind === "product"
-          ? await casUpdate("products", id, next, expected)
-          : await casUpdate("product_variants", id, next, expected);
+          ? await casUpdate(storeId, "products", id, next, expected)
+          : await casUpdate(storeId, "product_variants", id, next, expected);
       return rows > 0;
     },
     async remove(path) {
@@ -42,12 +47,17 @@ export function imageDeps(kind: ImageKind, id: string): ImageDeps {
 }
 
 async function casUpdate(
+  storeId: string,
   table: "products" | "product_variants",
   id: string,
   next: string | null,
   expected: string | null,
 ): Promise<number> {
-  const base = supabase.from(table).update({ image_path: next }).eq("id", id);
+  const base = supabase
+    .from(table)
+    .update({ image_path: next })
+    .eq("id", id)
+    .eq("store_id", storeId);
   const { data, error } = await (
     expected === null
       ? base.is("image_path", null)
@@ -64,9 +74,10 @@ export type SaveControl = {
 
 export function useImageActions(kind: ImageKind, ownerId: string) {
   const qc = useQueryClient();
+  const { storeId } = useActiveStore();
   return useMemo(() => {
-    const deps = imageDeps(kind, ownerId);
-    const refresh = () => qc.invalidateQueries({ queryKey: CATALOG_KEY });
+    const deps = imageDeps(storeId, kind, ownerId);
+    const refresh = () => qc.invalidateQueries({ queryKey: catalogKey(storeId) });
     return {
       async save(
         image: PreparedImage,
@@ -76,6 +87,7 @@ export function useImageActions(kind: ImageKind, ownerId: string) {
         const out = await saveImage({
           kind,
           ownerId,
+          storeId,
           blob: image.blob,
           ext: image.ext,
           currentPath,
@@ -91,7 +103,7 @@ export function useImageActions(kind: ImageKind, ownerId: string) {
         return out;
       },
     };
-  }, [kind, ownerId, qc]);
+  }, [kind, ownerId, qc, storeId]);
 }
 
 /**
@@ -100,6 +112,7 @@ export function useImageActions(kind: ImageKind, ownerId: string) {
  */
 export function useAttachNewImages() {
   const qc = useQueryClient();
+  const { storeId } = useActiveStore();
   return async (
     productId: string,
     pending: {
@@ -118,10 +131,11 @@ export function useAttachNewImages() {
         await saveImage({
           kind,
           ownerId: id,
+          storeId,
           blob: image.blob,
           ext: image.ext,
           currentPath: null,
-          deps: imageDeps(kind, id),
+          deps: imageDeps(storeId, kind, id),
           isCancelled: () => false,
         });
       } catch {
@@ -134,13 +148,14 @@ export function useAttachNewImages() {
       const { data } = await supabase
         .from("product_variants")
         .select("id, sku")
-        .eq("product_id", productId);
+        .eq("product_id", productId)
+        .eq("store_id", storeId);
       for (const v of data ?? []) {
         const image = pending.variantsBySku.get(v.sku);
         if (image) await attach("variant", v.id, image, `photo for ${v.sku}`);
       }
     }
-    await qc.invalidateQueries({ queryKey: CATALOG_KEY });
+    await qc.invalidateQueries({ queryKey: catalogKey(storeId) });
     return { failed };
   };
 }

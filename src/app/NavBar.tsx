@@ -56,7 +56,7 @@ export function NavBar({ profile }: { profile: Profile }) {
   return (
     <nav
       aria-label="Main"
-      className="glass shadow-ambient fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 gap-1 px-2 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:inset-x-auto md:inset-y-0 md:left-0 md:flex md:w-20 md:flex-col md:justify-between md:px-2 md:py-4"
+      className="glass shadow-ambient fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-1 px-2 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:inset-x-auto md:inset-y-0 md:left-0 md:flex md:w-20 md:flex-col md:justify-between md:px-2 md:py-4"
     >
       <div className="contents md:flex md:flex-col md:gap-2 md:pt-1">
         {ITEMS.map(({ to, label, icon: Icon, end }) => (
@@ -66,7 +66,7 @@ export function NavBar({ profile }: { profile: Profile }) {
             end={end}
             className={({ isActive }) =>
               cn(
-                "flex min-h-13 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors duration-200 motion-reduce:transition-none",
+                "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors duration-200 motion-reduce:transition-none",
                 isActive
                   ? "bg-primary-container text-primary-container-foreground"
                   : "text-muted-foreground hover:bg-accent",

@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Profile } from "@/features/auth/api/useProfile";
 import { useSignOut } from "@/features/auth/api/useSignOut";
 import { SettingsMenuItem } from "@/features/settings";
+import { StoreSwitcher } from "@/features/stores";
+import { useActiveStore } from "@/shared/lib/activeStore";
 import { useEnter } from "@/shared/hooks/useEnter";
 import { cn } from "@/shared/lib/utils";
 import { menuItem, menuPanel } from "@/shared/ui/menuStyles";
@@ -10,6 +12,8 @@ import { menuItem, menuPanel } from "@/shared/ui/menuStyles";
 // Who is signed in + Switch seller, as a nav item. The panel opens up on phones (bottom tabs) and to the side on the rail.
 export function AccountMenu({ profile }: { profile: Profile }) {
   const signOut = useSignOut();
+  // The role shown is the one in the active Store (membership), not the legacy global profile role.
+  const { role } = useActiveStore();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -72,7 +76,7 @@ export function AccountMenu({ profile }: { profile: Profile }) {
           aria-label="Account"
           className={cn(
             menuPanel,
-            "absolute bottom-full right-0 mb-2 w-64 p-2 md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-3",
+            "absolute bottom-full right-0 mb-2 max-h-[70dvh] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto p-2 md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-3",
           )}
         >
           <div className="px-3 py-2">
@@ -80,14 +84,15 @@ export function AccountMenu({ profile }: { profile: Profile }) {
             <span
               className={cn(
                 "mt-1 inline-block rounded-full px-3 py-0.5 text-xs font-semibold",
-                profile.role === "owner"
+                role === "owner"
                   ? "bg-tertiary text-tertiary-foreground"
                   : "bg-secondary text-secondary-foreground",
               )}
             >
-              {profile.role === "owner" ? "Owner" : "Seller"}
+              {role === "owner" ? "Owner" : "Seller"}
             </span>
           </div>
+          <StoreSwitcher onDone={() => setOpen(false)} />
           <SettingsMenuItem
             profile={profile}
             onNavigate={() => setOpen(false)}

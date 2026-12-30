@@ -5,9 +5,12 @@
 export const QR_SOURCE_TYPES = ["jpeg", "webp"] as const;
 export const QR_ACCEPT = "image/jpeg,image/webp";
 
-/** New objects are immutable: a fresh uuid per upload, never overwritten. */
-export const qrObjectPath = (imageId: string, ext: "webp" | "jpg") =>
-  `promptpay/${imageId}.${ext}`;
+/** New objects are immutable (a fresh uuid per upload, never overwritten) and live under their Store. */
+export const qrObjectPath = (
+  storeId: string,
+  imageId: string,
+  ext: "webp" | "jpg",
+) => `${storeId}/promptpay/${imageId}.${ext}`;
 
 /** The one pre-M5 test object kept as the database's legacy exception. Never deleted by cleanup. */
 export const LEGACY_QR_PATH = "promptpay/test-qr.png";

@@ -4,7 +4,8 @@ import { ImageSaveError, removeImage, saveImage, type ImageDeps } from './imageS
 
 const OWNER = 'aaaaaaaa-0000-4000-8000-000000000001'
 const NEW_ID = 'dddddddd-1111-4111-8111-111111111111'
-const NEW_PATH = `products/${OWNER}/${NEW_ID}.webp`
+const STORE = '33333333-3333-4333-8333-333333333333'
+const NEW_PATH = `${STORE}/products/${OWNER}/${NEW_ID}.webp`
 const OLD_PATH = `products/${OWNER}/eeeeeeee-2222-4222-8222-222222222222.webp`
 const blob = new Blob(['x'], { type: 'image/webp' })
 
@@ -18,7 +19,7 @@ function deps(over: Partial<ImageDeps> = {}) {
   } satisfies ImageDeps
 }
 const run = (d: ImageDeps, extra: Partial<Parameters<typeof saveImage>[0]> = {}) =>
-  saveImage({ kind: 'product', ownerId: OWNER, blob, ext: 'webp', currentPath: null, deps: d, isCancelled: () => false, ...extra })
+  saveImage({ kind: 'product', ownerId: OWNER, storeId: STORE, blob, ext: 'webp', currentPath: null, deps: d, isCancelled: () => false, ...extra })
 const code = async (p: Promise<unknown>) => ((await p.catch((e: unknown) => e)) as ImageSaveError).code
 
 describe('saveImage', () => {

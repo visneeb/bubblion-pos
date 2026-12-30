@@ -22,10 +22,11 @@ export async function signQrPath(path: string): Promise<string> {
 }
 
 /** Reads the configured QR path and signs it. Throws on any lookup/signing failure; never invents a QR. */
-export async function fetchPromptPayQr(): Promise<QrResult> {
+export async function fetchPromptPayQr(storeId: string): Promise<QrResult> {
   const { data, error } = await supabase
     .from("settings")
     .select("promptpay_qr_url")
+    .eq("store_id", storeId)
     .maybeSingle();
   if (error) throw error;
   const p = qrPath(data?.promptpay_qr_url ?? null);

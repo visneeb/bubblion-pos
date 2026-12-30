@@ -7,22 +7,26 @@ import {
   type ImageDeps,
   type PreparedImage,
 } from "@/features/products";
+import { useActiveStore } from "@/shared/lib/activeStore";
 import { supabase } from "@/shared/lib/supabase";
 import { LEGACY_QR_PATH, qrObjectPath } from "../domain/qr";
 
 const BUCKET = "store-assets";
-export const QR_SETTING_KEY = ["settings", "promptpay-qr"] as const;
+export const qrSettingKey = (storeId: string) =>
+  ["settings", "promptpay-qr", storeId] as const;
 
 const bucket = () => supabase.storage.from(BUCKET);
 
 /** The raw setting (a path inside the private store-assets bucket, or null). */
 export function useQrSetting() {
+  const { storeId } = useActiveStore();
   return useQuery({
-    queryKey: QR_SETTING_KEY,
+    queryKey: qrSettingKey(storeId),
     queryFn: async (): Promise<{ path: string | null }> => {
       const { data, error } = await supabase
         .from("settings")
         .select("promptpay_qr_url")
+        .eq("store_id", storeId)
         .maybeSingle();
       if (error) throw error;
       return { path: data?.promptpay_qr_url ?? null };
@@ -32,10 +36,11 @@ export function useQrSetting() {
 
 /** A short-lived signed URL for the current QR; re-signed a minute before it expires. Never a public URL. */
 export function useQrPreview(path: string | null) {
+  const { storeId } = useActiveStore();
   const refreshMs = (QR_URL_TTL_S - 60) * 1000;
   const valid = path !== null && qrPath(path).kind === "path";
   return useQuery({
-    queryKey: [...QR_SETTING_KEY, "url", path],
+    queryKey: [...qrSettingKey(storeId), "url", path],
     queryFn: () => signQrPath(path ?? ""),
     enabled: valid,
     staleTime: refreshMs,
@@ -45,8 +50,8 @@ export function useQrPreview(path: string | null) {
   });
 }
 
-/** Supabase-backed I/O for the single settings row. Same contract as the product image deps. */
-export function qrDeps(): ImageDeps {
+/** Supabase-backed I/O for one Store's settings row. Same contract as the product image deps. */
+export function qrDeps(storeId: string): ImageDeps {
   return {
     async upload(path, blob) {
       const { error } = await bucket().upload(path, blob, {
@@ -57,16 +62,22 @@ export function qrDeps(): ImageDeps {
       if (error) throw error;
     },
     async commit(next, expected) {
+      // A new Store has no settings row yet; this creates it (Owner only, idempotent, never overwrites). Without it the
+      // update below would match zero rows and read as a lost race.
+      const init = await supabase.rpc("init_store_settings", {
+        p_store_id: storeId,
+      });
+      if (init.error) throw init.error;
       // Compare-and-set on the current value: a replacement by another owner (or tab) is detected, not overwritten.
       const base = supabase
         .from("settings")
         .update({ promptpay_qr_url: next })
-        .eq("id", true);
+        .eq("store_id", storeId);
       const { data, error } = await (
         expected === null
           ? base.is("promptpay_qr_url", null)
           : base.eq("promptpay_qr_url", expected)
-      ).select("id");
+      ).select("store_id");
       if (error) throw error;
       return data.length > 0;
     },
@@ -83,6 +94,7 @@ export function qrDeps(): ImageDeps {
 
 /** Save/remove with the refresh step injected, so invalidation is testable without React. */
 export function createQrActions(
+  storeId: string,
   deps: ImageDeps,
   refresh: () => Promise<unknown>,
 ) {
@@ -96,7 +108,7 @@ export function createQrActions(
       },
     ) {
       const out = await saveImage({
-        pathFor: qrObjectPath,
+        pathFor: (imageId, ext) => qrObjectPath(storeId, imageId, ext),
         blob: image.blob,
         ext: image.ext,
         currentPath,
@@ -116,11 +128,12 @@ export function createQrActions(
 
 export function useQrActions() {
   const qc = useQueryClient();
+  const { storeId } = useActiveStore();
   return useMemo(
     () =>
-      createQrActions(qrDeps(), () =>
-        qc.invalidateQueries({ queryKey: QR_SETTING_KEY }),
+      createQrActions(storeId, qrDeps(storeId), () =>
+        qc.invalidateQueries({ queryKey: qrSettingKey(storeId) }),
       ),
-    [qc],
+    [qc, storeId],
   );
 }

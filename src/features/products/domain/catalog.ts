@@ -44,6 +44,12 @@ export function summarizeProduct(variants: readonly CatalogVariant[]): ProductSu
   }
 }
 
+/** How many ACTIVE variants are sold out / running low. The product card shows these, not just the total. */
+export function variantStockAlerts(variants: readonly CatalogVariant[]): { out: number; low: number } {
+  const levels = variants.filter((v) => v.is_active).map((v) => stockLevel(v.stock))
+  return { out: levels.filter((l) => l === 'out').length, low: levels.filter((l) => l === 'low').length }
+}
+
 export function formatPriceRange(s: ProductSummary): string {
   if (s.minPrice === null || s.maxPrice === null) return 'No active variants'
   return s.minPrice === s.maxPrice ? formatBaht(s.minPrice) : `${formatBaht(s.minPrice)} – ${formatBaht(s.maxPrice)}`
@@ -52,13 +58,13 @@ export function formatPriceRange(s: ProductSummary): string {
 export type StatusFilter = 'all' | 'low' | 'out' | 'inactive'
 export type CatalogFilters = { query: string; categoryId: string; status: StatusFilter }
 
-// Low / out follow the product's total (active variants) with the app-wide thresholds; inactive products only match "inactive".
+// Low / out are judged per ACTIVE variant (app-wide thresholds): a product matches when any of its active variants does,
+// so a sold-out size is found even if the product has plenty in total. Inactive products only match "inactive".
 function matchesStatus(p: CatalogProduct, status: StatusFilter): boolean {
   if (status === 'all') return true
   if (status === 'inactive') return !p.is_active
   if (!p.is_active) return false
-  const level = stockLevel(summarizeProduct(p.variants).totalStock)
-  return status === 'low' ? level === 'low' : level === 'out'
+  return p.variants.some((v) => v.is_active && stockLevel(v.stock) === status)
 }
 
 function matchesQuery(p: CatalogProduct, query: string): boolean {

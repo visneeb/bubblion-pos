@@ -151,6 +151,9 @@ export const QR_WARNING =
 // guid, not uuid: zod's uuid() enforces RFC version bits, which the seeded local ids (…00b1) lack; the server regex is just hex groups.
 export const attemptSchema = z.object({
   key: z.guid(),
+  // The Store the sale belongs to. A stored attempt is only ever resent to ITS Store (the server also
+  // refuses a key that was used in another Store).
+  storeId: z.guid(),
   items: z
     .array(
       z.object({
@@ -171,6 +174,7 @@ export type Attempt = z.infer<typeof attemptSchema>;
  */
 export function makeAttempt(
   args: {
+    storeId: string;
     items: CheckoutItem[];
     method: PaymentMethod;
     /** Ignored (sent as 0) for PromptPay: the RPC only reads it for cash. */
@@ -187,12 +191,18 @@ export function makeAttempt(
   };
 }
 
-/** Saved attempt from storage, or null for anything malformed. */
-export function parseStoredAttempt(raw: string | null): Attempt | null {
+/**
+ * Saved attempt from storage, or null for anything malformed or saved for another Store.
+ * `storeId` is the Store of the scope being restored.
+ */
+export function parseStoredAttempt(
+  raw: string | null,
+  storeId: string,
+): Attempt | null {
   if (raw === null) return null;
   try {
     const r = attemptSchema.safeParse(JSON.parse(raw));
-    return r.success ? r.data : null;
+    return r.success && r.data.storeId === storeId ? r.data : null;
   } catch {
     return null;
   }
@@ -208,6 +218,11 @@ export const CHECKOUT_CODES = [
   "PRICE_CHANGED",
   "INSUFFICIENT_CASH",
   "FORBIDDEN",
+  "STORE_ARCHIVED",
+  "ATTEMPT_DISCARDED",
+  "ATTEMPT_UNREGISTERED",
+  "ATTEMPT_LIMIT",
+  "ATTEMPT_NOT_STARTED", // never sent by the server: the app's own answer when registering the key failed on the first send
 ] as const;
 export type CheckoutErrorCode = (typeof CHECKOUT_CODES)[number];
 
@@ -244,7 +259,25 @@ const PROVES_NO_ORDER = new Set<CheckoutErrorCode>([
   "OUT_OF_STOCK",
   "PRICE_CHANGED",
   "INSUFFICIENT_CASH",
+  // raised at the first write, after the replay lookup: an order that had already committed would have been returned instead
+  "STORE_ARCHIVED",
+  // the sale was closed by a server-side discard: it can never create an order
+  "ATTEMPT_DISCARDED",
+  // raised after the replay lookup / the existing-order check, before anything is written
+  "ATTEMPT_UNREGISTERED",
+  "ATTEMPT_LIMIT",
+  "ATTEMPT_NOT_STARTED",
 ]);
+
+/** Refusals raised by checkout itself AFTER the key was registered: the attempt is over, so its registration is closed best-effort. */
+const CLOSES_REGISTRATION = new Set<CheckoutErrorCode>([
+  "NOT_FOUND",
+  "PRODUCT_INACTIVE",
+  "OUT_OF_STOCK",
+  "PRICE_CHANGED",
+  "INSUFFICIENT_CASH",
+]);
+export const closesRegistration = (code: CheckoutErrorCode) => CLOSES_REGISTRATION.has(code);
 export const provesNoOrder = (code: CheckoutErrorCode) =>
   PROVES_NO_ORDER.has(code);
 
@@ -281,7 +314,32 @@ const INFO: Record<CheckoutErrorCode, Info> = {
   },
   FORBIDDEN: {
     message:
-      "This account can’t make sales. Switch to an active seller account. The cart is kept.",
+      "This account can’t make sales in this store. Switch store or account. The cart is kept.",
+    refresh: false,
+  },
+  STORE_ARCHIVED: {
+    message:
+      "This store is archived, so it can’t make sales. An owner can unarchive it. The cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_UNREGISTERED: {
+    message:
+      "This sale was not started on the server, so nothing was charged. Review the cart and start a new sale.",
+    refresh: false,
+  },
+  ATTEMPT_LIMIT: {
+    message:
+      "Too many unfinished sales are open for this account. Finish or discard an unconfirmed sale (on any device), then try again. The cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_NOT_STARTED: {
+    message:
+      "Couldn’t start the sale. Check your connection and try again. Nothing was charged and the cart is kept.",
+    refresh: false,
+  },
+  ATTEMPT_DISCARDED: {
+    message:
+      "This sale was discarded earlier and can never be completed. Nothing was charged. Review the cart and start a new sale.",
     refresh: false,
   },
 };

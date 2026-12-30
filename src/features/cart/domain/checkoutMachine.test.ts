@@ -3,6 +3,7 @@ import { makeAttempt, type Receipt } from "./checkout";
 import {
   cartFrozen,
   initialPhase,
+  storeSwitchBlocked,
   transition,
   type Event,
   type Phase,
@@ -12,6 +13,7 @@ const KEY = "11111111-1111-4111-8111-111111111111";
 const V1 = "00000000-0000-0000-0000-0000000000b1";
 const attempt = makeAttempt(
   {
+    storeId: "33333333-3333-4333-8333-333333333333",
     items: [{ variant_id: V1, quantity: 1 }],
     method: "cash",
     cashReceived: 10000,
@@ -70,6 +72,7 @@ describe("checkout machine", () => {
     });
     expect(f).toEqual({ name: "failed", code: "INSUFFICIENT_CASH" });
     const fixed = makeAttempt({
+      storeId: "33333333-3333-4333-8333-333333333333",
       items: attempt.items,
       method: "cash",
       cashReceived: 20000,
@@ -112,10 +115,21 @@ describe("checkout machine", () => {
     for (const e of events)
       expect(transition(unconfirmed, e)).toBe(unconfirmed);
   });
-  it("there is no abandon: unconfirmed only leaves through a server answer to the same attempt", () => {
+  it("there is no blind abandon: an unknown event changes nothing; DISCARD (dispatched only after a server read-back) is the one other exit", () => {
     expect(
       transition(unconfirmed, { type: "ABANDON" } as unknown as Event),
     ).toBe(unconfirmed);
+    expect(transition(unconfirmed, { type: "DISCARD" })).toEqual({
+      name: "reviewing",
+    });
+    const submitting = transition(
+      { name: "reviewing" },
+      { type: "SUBMIT", attempt, online: true },
+    );
+    expect(transition(submitting, { type: "DISCARD" })).toBe(submitting);
+    expect(transition({ name: "awaiting_qr" }, { type: "DISCARD" })).toEqual({
+      name: "awaiting_qr",
+    });
     expect(initialPhase(attempt)).toEqual({ name: "unconfirmed", attempt });
   });
   it("on a retry, only codes raised after the server's replay lookup prove no order exists", () => {
@@ -171,4 +185,17 @@ describe("checkout machine", () => {
   });
   it("no saved attempt restores as reviewing", () =>
     expect(initialPhase(null)).toEqual({ name: "reviewing" }));
+});
+
+describe("storeSwitchBlocked", () => {
+  it("blocks while a sale is being sent, unconfirmed or awaiting the QR payment", () => {
+    expect(storeSwitchBlocked({ name: "submitting", attempt, retry: false })).toBe(true);
+    expect(storeSwitchBlocked({ name: "unconfirmed", attempt })).toBe(true);
+    expect(storeSwitchBlocked({ name: "awaiting_qr" })).toBe(true);
+  });
+  it("allows switching when nothing is in progress", () => {
+    expect(storeSwitchBlocked({ name: "reviewing" })).toBe(false);
+    expect(storeSwitchBlocked({ name: "completed", receipt })).toBe(false);
+    expect(storeSwitchBlocked({ name: "failed", code: "OUT_OF_STOCK" })).toBe(false);
+  });
 });

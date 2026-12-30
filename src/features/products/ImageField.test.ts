@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ActiveStoreProvider } from "@/shared/lib/activeStore";
 
 const state = vi.hoisted(() => ({ online: true }));
 vi.mock("@/shared/hooks/useOnline", () => ({ useOnline: () => state.online }));
@@ -21,9 +22,13 @@ const PATH = `products/${owner.id}/dddddddd-1111-4111-8111-111111111111.webp`;
 const render = (props: Partial<Parameters<typeof ImageField>[0]> = {}) =>
   renderToStaticMarkup(
     createElement(
-      QueryClientProvider,
-      { client: new QueryClient() },
-      createElement(ImageField, { label: "Product photo", owner, ...props }),
+      ActiveStoreProvider,
+      { value: { storeId: "s1", name: "Store", role: "owner", storeCount: 1, archived: false } },
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ImageField, { label: "Product photo", owner, ...props }),
+      ),
     ),
   );
 
