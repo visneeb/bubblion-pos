@@ -31,13 +31,13 @@ export function ProductTile({
   const disabled = soldOut || (!!single && left(single.id, single.stock) <= 0);
 
   return (
-    <li>
+    <li className="flex flex-col">
       <button
         type="button"
         disabled={disabled}
         onClick={() => (single ? onAdd(single.id) : setPicking(true))}
         className={cn(
-          "shadow-ambient flex min-h-11 w-full flex-col gap-2 rounded-lg border border-border/40 bg-card p-2 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none",
+          "shadow-ambient flex min-h-11 w-full flex-1 flex-col gap-2 rounded-lg border border-border/40 bg-card p-2 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none",
           disabled && "opacity-60 grayscale",
         )}
       >
@@ -54,11 +54,11 @@ export function ProductTile({
           )}
         </div>
         <h2 className="text-sm font-bold leading-tight">{product.name}</h2>
-        <div className="flex items-center justify-between gap-2">
+        <div className="mt-auto flex flex-col items-start gap-1">
           <span className="tabular font-bold text-primary">
             {formatPriceRange(summary)}
           </span>
-          <StockBadge stock={summary.totalStock} />
+          <StockBadge stock={summary.totalStock} className="whitespace-nowrap" />
         </div>
       </button>
       {!single && (
