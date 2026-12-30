@@ -62,8 +62,8 @@ select is((select public from storage.buckets where id = 'product-images'), true
 select is((select file_size_limit from storage.buckets where id = 'product-images'), 1048576::bigint, 'product-images limit is 1 MiB');
 select is((select allowed_mime_types from storage.buckets where id = 'product-images'), array['image/webp', 'image/jpeg'], 'only webp and jpeg are allowed');
 select is((select public from storage.buckets where id = 'store-assets'), false, 'store-assets is still private');
-select is((select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'store\_assets\_%'), 4,
-  'store-assets keeps its four policies');
+select is((select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'store\_assets\_%'), 3,
+  'store-assets keeps its three policies (read, insert, delete; M5 removed update)');
 select is((select string_agg(cmd, ',' order by cmd) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'product\_images\_%'),
   'DELETE,INSERT,SELECT', 'product-images has insert, select and delete policies and no update policy');
 select is((select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and cmd = 'ALL'

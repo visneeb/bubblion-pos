@@ -90,8 +90,8 @@ reset role;
 -- owner can write settings
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 set local role authenticated;
-update public.settings set promptpay_qr_url = 'ok';
-select is((select promptpay_qr_url from public.settings), 'ok', 'owner can change settings');
+update public.settings set promptpay_qr_url = 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp';
+select is((select promptpay_qr_url from public.settings), 'promptpay/eeeeeeee-5555-4555-8555-555555555551.webp', 'owner can change settings');
 reset role;
 
 select * from finish();

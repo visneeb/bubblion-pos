@@ -589,7 +589,8 @@ try {
     assert.deepEqual(inactList.data ?? [], []);
   });
   await test("store-assets: owner can upload and delete; seller cannot upload (M2 behaviour unchanged)", async () => {
-    const n = `qr-owner-${run}.webp`;
+    // M5: the owner may only write promptpay/<uuid>.webp|jpg
+    const n = `promptpay/${crypto.randomUUID()}.webp`;
     assert.ifError(
       (
         await owner.client.storage
@@ -602,7 +603,7 @@ try {
       (
         await seller.client.storage
           .from("store-assets")
-          .upload(`qr-s-${run}.webp`, webp(), { contentType: "image/webp" })
+          .upload(`promptpay/${crypto.randomUUID()}.webp`, webp(), { contentType: "image/webp" })
       ).error,
     );
     await seller.client.storage.from("store-assets").remove([n]);

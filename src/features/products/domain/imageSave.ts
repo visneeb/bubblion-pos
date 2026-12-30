@@ -1,5 +1,10 @@
 import { imagePath, type ImageExt, type ImageKind } from "./image";
 
+/** Where a new object goes: a product/variant folder, or a caller-supplied path (the PromptPay QR). */
+export type SaveTarget =
+  | { kind: ImageKind; ownerId: string }
+  | { pathFor: (imageId: string, ext: ImageExt) => string };
+
 // The save/remove sequences with their I/O injected, so every failure path is testable without Supabase.
 // Order matters: upload, then change the row (compare-and-set), then delete the old file. The row is the source
 // of truth, so a failed delete only leaves an orphan and never a broken reference.
@@ -26,22 +31,26 @@ export type SaveOutcome =
   | { status: "saved"; path: string; cleanupFailed: boolean }
   | { status: "cancelled" };
 
-export async function saveImage(a: {
-  kind: ImageKind;
-  ownerId: string;
-  blob: Blob;
-  ext: ImageExt;
-  /** The saved path at the time the user started (null when there was none). */
-  currentPath: string | null;
-  deps: ImageDeps;
-  /** Checked before uploading and after the upload settles. Not consulted once saving has begun (commit point). */
-  isCancelled: () => boolean;
-  onStep?: (step: "uploading" | "saving") => void;
-}): Promise<SaveOutcome> {
+export async function saveImage(
+  a: SaveTarget & {
+    blob: Blob;
+    ext: ImageExt;
+    /** The saved path at the time the user started (null when there was none). */
+    currentPath: string | null;
+    deps: ImageDeps;
+    /** Checked before uploading and after the upload settles. Not consulted once saving has begun (commit point). */
+    isCancelled: () => boolean;
+    onStep?: (step: "uploading" | "saving") => void;
+  },
+): Promise<SaveOutcome> {
   const { deps } = a;
   if (a.isCancelled()) return { status: "cancelled" };
 
-  const path = imagePath(a.kind, a.ownerId, deps.newId(), a.ext);
+  const id = deps.newId();
+  const path =
+    "pathFor" in a
+      ? a.pathFor(id, a.ext)
+      : imagePath(a.kind, a.ownerId, id, a.ext);
   a.onStep?.("uploading");
   try {
     await deps.upload(path, a.blob);
@@ -67,7 +76,9 @@ export async function saveImage(a: {
     throw new ImageSaveError("IMAGE_CHANGED");
   }
   // Only the file this change just unlinked is ever deleted here; the database refuses referenced ones anyway.
-  const cleanupFailed = a.currentPath ? !(await deps.remove(a.currentPath)) : false;
+  const cleanupFailed = a.currentPath
+    ? !(await deps.remove(a.currentPath))
+    : false;
   return { status: "saved", path, cleanupFailed };
 }
 

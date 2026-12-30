@@ -136,6 +136,25 @@ npm run verify:signup                   # signup + anonymous probe; reads .env.l
 
 **Local Owner for UI testing.** Create the user with the local admin API (local service key from `supabase status`, shell only), then promote with `docker exec supabase_db_POS psql -U postgres -c "update public.profiles set role='owner' where id=(select id from auth.users where email='<email>')"` (same as §1 step 3). Local test accounts: `m2-owner@`, `m2-seller@`, `m2-inactive@example.com`; M3 browser tests used `m3-owner@`, `m3-seller@`, `m3-seller2@`, `m3-inactive@example.com` (password `Passw0rd!test`, local only, recreated after every `db reset`).
 
+**Local M5 Owner account (`m5-owner@example.com`, strictly local).** The seeded `m3-owner` ("Owner Hana") is a seller, so M5 needs a real owner. `supabase/tests/provision-local-owner.mjs` creates one dedicated account and promotes only that account. **Local development and testing only: never run it against Cloud or Production** (it refuses any non-local API or database URL, and it needs the local service-role key, which must never leave your shell).
+
+- *Prerequisites:* local stack running (`npx supabase start`), migrations applied, `npm install` done. The script reads the local API URL, service-role key and DB URL from `npx supabase status -o env` at run time; nothing is printed or stored.
+- *Password:* it must be unique, local-only (not used for anything else) and at least 8 characters. It is needed **only to create** the account; re-running against an existing account needs none and never changes the stored password. It lives only in an environment variable for the current shell session. **Never commit it, log it, put it in `.env`, a `VITE_*` variable, a script or any project file, and never save it to a plaintext file.** The script never generates, prints or stores a password. PowerShell (prompts without echo, nothing lands in history):
+
+  ```powershell
+  $sec = Read-Host "M5 owner password" -AsSecureString
+  $env:M5_OWNER_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  node supabase/tests/provision-local-owner.mjs
+  Remove-Item Env:M5_OWNER_PASSWORD
+  ```
+
+  Bash equivalent: `read -rs M5_OWNER_PASSWORD && export M5_OWNER_PASSWORD`, run the script, then `unset M5_OWNER_PASSWORD`. Keep the password in a password manager if you need it again.
+- *Run:* `node supabase/tests/provision-local-owner.mjs` (PowerShell or Bash, from the repo root). It creates the Auth user (email confirmed, display name "M5 Owner") if missing, then promotes exactly that profile from seller to owner. Re-running is safe: an existing account keeps its password and attributes, and an already-active owner is reported as unchanged. Any unexpected state (duplicate, inactive, odd role, missing profile) aborts without repairing anything.
+- *Verify:* `select p.role, p.is_active from public.profiles p join auth.users u on u.id = p.id where u.email = 'm5-owner@example.com'` returns `owner`, `true`; the other profiles are unchanged; as that user `select public.is_owner()` is true (and false for a seller).
+- *Remove (default):* `node supabase/tests/provision-local-owner.mjs --deactivate` sets `is_active = false` for that account only. Access stops at once because every policy checks `is_active` live.
+- *Hard delete:* `--hard-delete` removes the account only if no row references it; it refuses otherwise. After the owner has saved a QR setting or touched any audited row, references exist (`settings.updated_by`, `created_by` / `updated_by`, orders, stock movements are `on delete restrict`), so deactivation is the only removal.
+- After `supabase db reset` the account is gone (and so is its password): set a new `M5_OWNER_PASSWORD` and run the script again.
+
 **Pre-flight before pushing `20260101000200` to a database that has data** (each must return no rows, otherwise the unique indexes fail):
 ```sql
 select upper(btrim(sku)) from public.product_variants group by 1 having count(*) > 1;
