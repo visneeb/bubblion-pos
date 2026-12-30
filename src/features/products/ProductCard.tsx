@@ -11,6 +11,7 @@ import { ProductImage } from "./ProductImage";
 import {
   formatPriceRange,
   summarizeProduct,
+  variantStockAlerts,
   type CatalogProduct,
 } from "./domain/catalog";
 
@@ -27,6 +28,7 @@ function Tag({ children }: { children: string }) {
 export function ProductCard({ product }: { product: CatalogProduct }) {
   const { openAdjust, openHistory } = useInventoryActions();
   const summary = summarizeProduct(product.variants);
+  const alerts = variantStockAlerts(product.variants);
   const card = useRef<HTMLLIElement>(null);
   useEnter(card);
   return (
@@ -44,7 +46,20 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-lg font-bold">{product.name}</h2>
             {!product.is_active && <Tag>Inactive</Tag>}
-            {summary.activeVariantCount > 0 && (
+            {alerts.out > 0 && (
+              <StockBadge
+                stock={0}
+                label={`${alerts.out} ${alerts.out === 1 ? "variant" : "variants"} out`}
+              />
+            )}
+            {alerts.low > 0 && (
+              <StockBadge
+                stock={1}
+                level="low"
+                label={`${alerts.low} ${alerts.low === 1 ? "variant" : "variants"} low`}
+              />
+            )}
+            {summary.activeVariantCount > 0 && alerts.out + alerts.low === 0 && (
               <StockBadge stock={summary.totalStock} />
             )}
           </div>
